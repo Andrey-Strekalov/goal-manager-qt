@@ -1,6 +1,7 @@
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
 #include "../ui/goaltimelinewidget.h"
+#include "../core/numericfilter.h"
 #include <QDebug>
 #include <QTime>
 #include <QDate>
@@ -10,6 +11,7 @@
 #include <QAction>
 #include <QPushButton>
 #include <QMessageBox>
+#include <QLineEdit>
 #include <QStandardItem>
 #include <QItemSelectionModel>
 
@@ -20,6 +22,7 @@ MainWindow::MainWindow(QWidget *parent)
     , listModel(new QStandardItemModel(this))
     , itemDelegate(new ItemDelegate(this))
     , timeline(nullptr)
+    , numericFilter(nullptr)
 {
     ui->setupUi(this);
 
@@ -36,6 +39,15 @@ MainWindow::MainWindow(QWidget *parent)
 
     ui->dateEditDeadline->setMinimumDate(QDate::currentDate());
     ui->dateEditDeadline->setDate(QDate::currentDate().addDays(7));
+
+    // Срок можно ввести числом дней вместо выбора даты. Фильтр блокирует
+    // всё, кроме цифр, ещё до того, как символ попадёт в поле.
+    numericFilter = new NumericFilter(this);
+    ui->lineEditDays->installEventFilter(numericFilter);
+    connect(numericFilter, &NumericFilter::inputBlocked, this, [this](const QString &reason) {
+        statusBar()->showMessage(QStringLiteral("Заблокировано: %1").arg(reason), 3000);
+    });
+    connect(ui->lineEditDays, &QLineEdit::textChanged, this, &MainWindow::applyDaysToDeadline);
 
     addGoal("Изучить Qt", QDate::currentDate().addDays(7));
     addGoal("Сделать сквозной проект", QDate::currentDate().addDays(14));
@@ -105,6 +117,17 @@ void MainWindow::addGoal(const QString &title, const QDate &deadline)
     auto *item = new QStandardItem(title);
     item->setData(deadline, GoalTimelineWidget::DeadlineRole);
     listModel->appendRow(item);
+}
+
+void MainWindow::applyDaysToDeadline(const QString &text)
+{
+    bool ok = false;
+    const int days = text.toInt(&ok);
+    if (!ok)
+        return;
+
+    ui->dateEditDeadline->setDate(QDate::currentDate().addDays(qBound(0, days, 3650)));
+    statusBar()->showMessage(QStringLiteral("Дедлайн: через %1 дн.").arg(days), 2000);
 }
 
 void MainWindow::saveData()
