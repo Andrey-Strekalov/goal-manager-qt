@@ -10,6 +10,7 @@
 #include <QAction>
 #include <QPushButton>
 #include <QMessageBox>
+#include <QItemSelectionModel>
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
@@ -38,6 +39,15 @@ MainWindow::MainWindow(QWidget *parent)
     addGoal("Изучить Qt", QDate::currentDate().addDays(7));
     addGoal("Сделать сквозной проект", QDate::currentDate().addDays(14));
     addGoal("Сдать экзамен", QDate::currentDate().addDays(21));
+
+    // Выделение в списке подсвечивает цель на таймлайне и наоборот.
+    connect(ui->listViewGoals->selectionModel(), &QItemSelectionModel::currentRowChanged,
+            this, [this](const QModelIndex &current, const QModelIndex &) {
+                timeline->setSelectedRow(current.isValid() ? current.row() : -1);
+            });
+    connect(timeline, &GoalTimelineWidget::goalSelected, this, [this](int row) {
+        ui->listViewGoals->setCurrentIndex(listModel->index(row, 0));
+    });
 
     QMenu *fileMenu = menuBar()->addMenu("Файл");
     QAction *exitAction = fileMenu->addAction("Выход");

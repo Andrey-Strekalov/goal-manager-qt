@@ -2,6 +2,7 @@
 
 #include <QAbstractItemModel>
 #include <QFontMetrics>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPaintEvent>
 
@@ -17,12 +18,15 @@ constexpr int kTextGap = 6;
 
 const QColor kTrackColor(0, 0, 0, 16);
 const QColor kGridColor(0, 0, 0, 28);
+const QColor kSelectionColor(0, 0, 0, 12);
 } // namespace
 
 GoalTimelineWidget::GoalTimelineWidget(QWidget *parent)
     : QWidget(parent)
 {
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    // Без этого mouseMoveEvent приходит только при зажатой кнопке,
+    // а подсветка под курсором требует движения и без нажатия.
     setMouseTracking(true);
     refresh();
 }
@@ -36,6 +40,9 @@ void GoalTimelineWidget::setModel(QAbstractItemModel *model)
         m_model->disconnect(this);
 
     m_model = model;
+    m_selectedRow = -1;
+    m_hoverRow = -1;
+    m_pressedRow = -1;
 
     if (m_model) {
         connect(m_model, &QAbstractItemModel::rowsInserted, this, [this] { refresh(); });
@@ -46,6 +53,17 @@ void GoalTimelineWidget::setModel(QAbstractItemModel *model)
     }
 
     refresh();
+}
+
+void GoalTimelineWidget::setSelectedRow(int row)
+{
+    if (row >= rowCount())
+        row = -1;
+    if (m_selectedRow == row)
+        return;
+
+    m_selectedRow = row;
+    update();
 }
 
 int GoalTimelineWidget::rowCount() const
@@ -65,6 +83,24 @@ QDate GoalTimelineWidget::deadlineAt(int row) const
     if (!m_model)
         return {};
     return m_model->index(row, 0).data(DeadlineRole).toDate();
+}
+
+QRect GoalTimelineWidget::rowRect(int row) const
+{
+    const int y = kTopMargin + kHeaderHeight + row * kRowHeight;
+    return QRect(kSideMargin, y, qMax(0, width() - 2 * kSideMargin), kRowHeight);
+}
+
+int GoalTimelineWidget::rowAt(const QPoint &pos) const
+{
+    if (!rect().contains(pos))
+        return -1;
+
+    for (int row = 0; row < rowCount(); ++row) {
+        if (rowRect(row).contains(pos))
+            return row;
+    }
+    return -1;
 }
 
 QDate GoalTimelineWidget::rangeStart() const
@@ -112,6 +148,13 @@ QColor GoalTimelineWidget::colorForDeadline(const QDate &deadline) const
 
 void GoalTimelineWidget::refresh()
 {
+    if (m_selectedRow >= rowCount())
+        m_selectedRow = -1;
+    if (m_hoverRow >= rowCount())
+        m_hoverRow = -1;
+    if (m_pressedRow >= rowCount())
+        m_pressedRow = -1;
+
     // Высота зависит от количества целей: список может расти и сокращаться.
     setMinimumHeight(kTopMargin + kHeaderHeight + qMax(1, rowCount()) * kRowHeight
                      + kBottomMargin);
@@ -160,17 +203,25 @@ void GoalTimelineWidget::paintEvent(QPaintEvent *)
     const qreal todayX = xForDate(plot, QDate::currentDate());
 
     for (int row = 0; row < rowCount(); ++row) {
-        const int rowTop = kTopMargin + kHeaderHeight + row * kRowHeight;
+        const QRect rowGeometry = rowRect(row);
         const QDate deadline = deadlineAt(row);
 
+        // Подсветка строки, выбранной мышью.
+        if (row == m_selectedRow) {
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(kSelectionColor);
+            painter.drawRoundedRect(rowGeometry.adjusted(0, 2, 0, -2), 6, 6);
+        }
+
         // Название цели в левой колонке.
-        const QRect labelRect(kSideMargin, rowTop, kLabelWidth - 2 * kTextGap, kRowHeight);
+        const QRect labelRect(rowGeometry.left(), rowGeometry.top(),
+                              kLabelWidth - 2 * kTextGap, rowGeometry.height());
         painter.setPen(palette().color(QPalette::WindowText));
         painter.drawText(labelRect, Qt::AlignLeft | Qt::AlignVCenter,
                          metrics.elidedText(titleAt(row), Qt::ElideRight, labelRect.width()));
 
         // Дорожка, по которой движется полоса до дедлайна.
-        const int barTop = rowTop + (kRowHeight - kBarHeight) / 2;
+        const int barTop = rowGeometry.top() + (rowGeometry.height() - kBarHeight) / 2;
         const QRect track(plot.left(), barTop, plot.width(), kBarHeight);
         painter.setPen(Qt::NoPen);
         painter.setBrush(kTrackColor);
@@ -183,8 +234,13 @@ void GoalTimelineWidget::paintEvent(QPaintEvent *)
                              : plot.right();
         const QRectF bar(from, barTop, qMax<qreal>(4.0, to - from), kBarHeight);
 
-        const QColor color = colorForDeadline(deadline);
-        painter.setPen(QPen(color.darker(130), 1.0));
+        QColor color = colorForDeadline(deadline);
+        if (row == m_hoverRow && row != m_selectedRow)
+            color = color.lighter(112);
+        if (row == m_selectedRow)
+            color = color.darker(108);
+
+        painter.setPen(QPen(color.darker(130), row == m_selectedRow ? 2.0 : 1.0));
         painter.setBrush(QBrush(color));
         painter.drawRoundedRect(bar, 4, 4);
 
@@ -196,7 +252,7 @@ void GoalTimelineWidget::paintEvent(QPaintEvent *)
             if (textX + textWidth > plot.right())
                 textX = from - textWidth - kTextGap;
             painter.setPen(palette().color(QPalette::Disabled, QPalette::WindowText));
-            painter.drawText(QRectF(textX, rowTop, textWidth, kRowHeight),
+            painter.drawText(QRectF(textX, rowGeometry.top(), textWidth, rowGeometry.height()),
                              Qt::AlignLeft | Qt::AlignVCenter, dateText);
         }
     }
@@ -213,4 +269,57 @@ void GoalTimelineWidget::paintEvent(QPaintEvent *)
     painter.drawText(QRect(plot.right() - 120, plot.bottom() + 2, 120, kBottomMargin - 2),
                      Qt::AlignRight | Qt::AlignVCenter,
                      end.toString(QStringLiteral("dd.MM.yyyy")));
+}
+
+void GoalTimelineWidget::mousePressEvent(QMouseEvent *event)
+{
+    if (event->button() != Qt::LeftButton) {
+        QWidget::mousePressEvent(event);
+        return;
+    }
+
+    const int row = rowAt(event->position().toPoint());
+    m_pressedRow = row;
+
+    if (row >= 0) {
+        setSelectedRow(row);
+        emit goalSelected(row);
+    }
+
+    QWidget::mousePressEvent(event);
+}
+
+void GoalTimelineWidget::mouseMoveEvent(QMouseEvent *event)
+{
+    const int row = rowAt(event->position().toPoint());
+
+    if (row != m_hoverRow) {
+        m_hoverRow = row;
+        update();
+    }
+
+    // Протяжка с зажатой кнопкой переносит выделение на соседние цели.
+    if (m_pressedRow >= 0 && (event->buttons() & Qt::LeftButton) && row >= 0
+        && row != m_selectedRow) {
+        setSelectedRow(row);
+        emit goalSelected(row);
+    }
+
+    QWidget::mouseMoveEvent(event);
+}
+
+void GoalTimelineWidget::mouseReleaseEvent(QMouseEvent *event)
+{
+    m_pressedRow = -1;
+    QWidget::mouseReleaseEvent(event);
+}
+
+void GoalTimelineWidget::leaveEvent(QEvent *event)
+{
+    if (m_hoverRow != -1) {
+        m_hoverRow = -1;
+        update();
+    }
+
+    QWidget::leaveEvent(event);
 }
