@@ -1,7 +1,9 @@
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
+#include "../ui/goaltimelinewidget.h"
 #include <QDebug>
 #include <QTime>
+#include <QDate>
 #include <QMenuBar>
 #include <QToolBar>
 #include <QStatusBar>
@@ -13,10 +15,16 @@ MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
     , ui(new Ui::MainWindow)
     , autoSaveTimer(new QTimer(this))
-    , listModel(new QStringListModel(this))
+    , listModel(new QStandardItemModel(this))
     , itemDelegate(new ItemDelegate(this))
+    , timeline(nullptr)
 {
     ui->setupUi(this);
+
+    // Таймлайн дедлайнов стоит над списком и берёт данные из той же модели.
+    timeline = new GoalTimelineWidget(this);
+    timeline->setModel(listModel);
+    ui->verticalLayout->insertWidget(0, timeline);
 
     connect(autoSaveTimer, &QTimer::timeout, this, &MainWindow::saveData);
     autoSaveTimer->start(60000);
@@ -24,9 +32,12 @@ MainWindow::MainWindow(QWidget *parent)
     ui->listViewGoals->setModel(listModel);
     ui->listViewGoals->setItemDelegate(itemDelegate);
 
-    QStringList initialGoals;
-    initialGoals << "Изучить Qt" << "Сделать сквозной проект" << "Сдать экзамен";
-    listModel->setStringList(initialGoals);
+    ui->dateEditDeadline->setMinimumDate(QDate::currentDate());
+    ui->dateEditDeadline->setDate(QDate::currentDate().addDays(7));
+
+    addGoal("Изучить Qt", QDate::currentDate().addDays(7));
+    addGoal("Сделать сквозной проект", QDate::currentDate().addDays(14));
+    addGoal("Сдать экзамен", QDate::currentDate().addDays(21));
 
     QMenu *fileMenu = menuBar()->addMenu("Файл");
     QAction *exitAction = fileMenu->addAction("Выход");
@@ -43,10 +54,7 @@ MainWindow::MainWindow(QWidget *parent)
             QMessageBox::warning(this, "Ошибка", "Название цели не может быть пустым.");
             return;
         }
-        int row = listModel->rowCount();
-        listModel->insertRow(row);
-        QModelIndex index = listModel->index(row, 0);
-        listModel->setData(index, newGoal, Qt::EditRole);
+        addGoal(newGoal, ui->dateEditDeadline->date());
         ui->lineEditGoalInput->clear();
         qDebug() << "[LOG] Добавлена новая цель:" << newGoal;
     });
@@ -79,6 +87,16 @@ MainWindow::MainWindow(QWidget *parent)
 MainWindow::~MainWindow()
 {
     delete ui;
+}
+
+void MainWindow::addGoal(const QString &title, const QDate &deadline)
+{
+    const int row = listModel->rowCount();
+    listModel->insertRow(row);
+
+    const QModelIndex index = listModel->index(row, 0);
+    listModel->setData(index, title, Qt::EditRole);
+    listModel->setData(index, deadline, GoalTimelineWidget::DeadlineRole);
 }
 
 void MainWindow::saveData()
