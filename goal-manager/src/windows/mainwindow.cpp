@@ -2,6 +2,7 @@
 #include "ui_mainwindow.h"
 #include "../ui/goaltimelinewidget.h"
 #include "../core/numericfilter.h"
+#include "../core/hoverfilter.h"
 #include <QDebug>
 #include <QTime>
 #include <QDate>
@@ -27,6 +28,7 @@ MainWindow::MainWindow(QWidget *parent)
     , itemDelegate(new ItemDelegate(this))
     , timeline(nullptr)
     , numericFilter(nullptr)
+    , hoverFilter(nullptr)
 {
     ui->setupUi(this);
 
@@ -52,6 +54,19 @@ MainWindow::MainWindow(QWidget *parent)
         statusBar()->showMessage(QStringLiteral("Заблокировано: %1").arg(reason), 3000);
     });
     connect(ui->lineEditDays, &QLineEdit::textChanged, this, &MainWindow::applyDaysToDeadline);
+
+    // Наведение подсвечивает поле, клик показывается в строке состояния.
+    hoverFilter = new HoverFilter(this);
+    ui->lineEditGoalInput->installEventFilter(hoverFilter);
+    ui->lineEditDays->installEventFilter(hoverFilter);
+    connect(hoverFilter, &HoverFilter::fieldClicked, this,
+            [this](const QString &name, const QPoint &position) {
+                statusBar()->showMessage(QStringLiteral("Клик: %1 (%2, %3)")
+                                             .arg(name)
+                                             .arg(position.x())
+                                             .arg(position.y()),
+                                         2000);
+            });
 
     // Глобальные горячие клавиши: срабатывают при фокусе в любом виджете.
     auto *saveShortcut = new QShortcut(QKeySequence::Save, this);

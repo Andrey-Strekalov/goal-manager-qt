@@ -13,6 +13,7 @@ QT_END_NAMESPACE
 
 class GoalTimelineWidget;
 class NumericFilter;
+class HoverFilter;
 
 class MainWindow : public QMainWindow
 {
@@ -38,6 +39,7 @@ private:
     ItemDelegate *itemDelegate;
     GoalTimelineWidget *timeline;
     NumericFilter *numericFilter;
+    HoverFilter *hoverFilter;
 };
 
 #endif // MAINWINDOW_H
