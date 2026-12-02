@@ -13,7 +13,6 @@ QT_END_NAMESPACE
 
 class GoalTimelineWidget;
 class NumericFilter;
-class HoverFilter;
 
 class MainWindow : public QMainWindow
 {
@@ -25,6 +24,9 @@ public:
 
 private slots:
     void saveData();
+    void saveGoals();
+    void newGoalEntry();
+    void findGoal();
 
 private:
     void addGoal(const QString &title, const QDate &deadline);
@@ -36,7 +38,6 @@ private:
     ItemDelegate *itemDelegate;
     GoalTimelineWidget *timeline;
     NumericFilter *numericFilter;
-    HoverFilter *hoverFilter;
 };
 
 #endif // MAINWINDOW_H
