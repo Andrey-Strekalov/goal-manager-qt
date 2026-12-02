@@ -10,6 +10,7 @@
 #include <QAction>
 #include <QPushButton>
 #include <QMessageBox>
+#include <QStandardItem>
 #include <QItemSelectionModel>
 
 MainWindow::MainWindow(QWidget *parent)
@@ -101,12 +102,9 @@ MainWindow::~MainWindow()
 
 void MainWindow::addGoal(const QString &title, const QDate &deadline)
 {
-    const int row = listModel->rowCount();
-    listModel->insertRow(row);
-
-    const QModelIndex index = listModel->index(row, 0);
-    listModel->setData(index, title, Qt::EditRole);
-    listModel->setData(index, deadline, GoalTimelineWidget::DeadlineRole);
+    auto *item = new QStandardItem(title);
+    item->setData(deadline, GoalTimelineWidget::DeadlineRole);
+    listModel->appendRow(item);
 }
 
 void MainWindow::saveData()

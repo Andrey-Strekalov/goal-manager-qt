@@ -15,10 +15,6 @@ constexpr int kBarHeight = 14;      // толщина полосы
 constexpr int kLabelWidth = 190;    // ширина колонки с названием цели
 constexpr int kBottomMargin = 20;   // место под подписи начала и конца периода
 constexpr int kTextGap = 6;
-
-const QColor kTrackColor(0, 0, 0, 16);
-const QColor kGridColor(0, 0, 0, 28);
-const QColor kSelectionColor(0, 0, 0, 12);
 } // namespace
 
 GoalTimelineWidget::GoalTimelineWidget(QWidget *parent)
@@ -190,10 +186,23 @@ void GoalTimelineWidget::paintEvent(QPaintEvent *)
                      qMax(80, width() - 2 * kSideMargin - kLabelWidth),
                      qMax(kRowHeight, rowCount() * kRowHeight));
 
+    // Цвета сетки, дорожек и подсветки выводим из палитры, иначе на тёмной теме
+    // полупрозрачный чёрный сливается с фоном и элементы просто не видны.
+    const QColor textColor = palette().color(QPalette::WindowText);
+
+    QColor gridColor = textColor;
+    gridColor.setAlpha(45);
+
+    QColor trackColor = textColor;
+    trackColor.setAlpha(35);
+
+    QColor selectionColor = palette().color(QPalette::Highlight);
+    selectionColor.setAlpha(48);
+
     // Сетка по датам: около четырёх делений на весь период.
     const int span = qMax(1, int(start.daysTo(end)));
     const int step = qMax(1, span / 4);
-    painter.setPen(QPen(kGridColor, 1, Qt::DashLine));
+    painter.setPen(QPen(gridColor, 1, Qt::DashLine));
     for (int day = 0; day <= span; day += step) {
         const qreal x = xForDate(plot, start.addDays(day));
         painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()));
@@ -209,7 +218,7 @@ void GoalTimelineWidget::paintEvent(QPaintEvent *)
         // Подсветка строки, выбранной мышью.
         if (row == m_selectedRow) {
             painter.setPen(Qt::NoPen);
-            painter.setBrush(kSelectionColor);
+            painter.setBrush(selectionColor);
             painter.drawRoundedRect(rowGeometry.adjusted(0, 2, 0, -2), 6, 6);
         }
 
@@ -224,7 +233,7 @@ void GoalTimelineWidget::paintEvent(QPaintEvent *)
         const int barTop = rowGeometry.top() + (rowGeometry.height() - kBarHeight) / 2;
         const QRect track(plot.left(), barTop, plot.width(), kBarHeight);
         painter.setPen(Qt::NoPen);
-        painter.setBrush(kTrackColor);
+        painter.setBrush(trackColor);
         painter.drawRoundedRect(track, 4, 4);
 
         // Полоса от сегодняшнего дня до дедлайна.
@@ -251,6 +260,8 @@ void GoalTimelineWidget::paintEvent(QPaintEvent *)
             qreal textX = to + kTextGap;
             if (textX + textWidth > plot.right())
                 textX = from - textWidth - kTextGap;
+            textX = qBound<qreal>(qreal(plot.left()), textX,
+                                  qreal(qMax(plot.left(), plot.right() - textWidth)));
             painter.setPen(palette().color(QPalette::Disabled, QPalette::WindowText));
             painter.drawText(QRectF(textX, rowGeometry.top(), textWidth, rowGeometry.height()),
                              Qt::AlignLeft | Qt::AlignVCenter, dateText);
