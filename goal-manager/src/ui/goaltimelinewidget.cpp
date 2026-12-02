@@ -13,7 +13,9 @@ constexpr int kRowHeight = 30;      // высота строки одной це
 constexpr int kBarHeight = 14;      // толщина полосы
 constexpr int kLabelWidth = 190;    // ширина колонки с названием цели
 constexpr int kBottomMargin = 20;   // место под подписи начала и конца периода
+constexpr int kTextGap = 6;
 
+const QColor kTrackColor(0, 0, 0, 16);
 const QColor kGridColor(0, 0, 0, 28);
 } // namespace
 
@@ -153,6 +155,55 @@ void GoalTimelineWidget::paintEvent(QPaintEvent *)
         const qreal x = xForDate(plot, start.addDays(day));
         painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()));
     }
+
+    const QFontMetrics metrics(font());
+    const qreal todayX = xForDate(plot, QDate::currentDate());
+
+    for (int row = 0; row < rowCount(); ++row) {
+        const int rowTop = kTopMargin + kHeaderHeight + row * kRowHeight;
+        const QDate deadline = deadlineAt(row);
+
+        // Название цели в левой колонке.
+        const QRect labelRect(kSideMargin, rowTop, kLabelWidth - 2 * kTextGap, kRowHeight);
+        painter.setPen(palette().color(QPalette::WindowText));
+        painter.drawText(labelRect, Qt::AlignLeft | Qt::AlignVCenter,
+                         metrics.elidedText(titleAt(row), Qt::ElideRight, labelRect.width()));
+
+        // Дорожка, по которой движется полоса до дедлайна.
+        const int barTop = rowTop + (kRowHeight - kBarHeight) / 2;
+        const QRect track(plot.left(), barTop, plot.width(), kBarHeight);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(kTrackColor);
+        painter.drawRoundedRect(track, 4, 4);
+
+        // Полоса от сегодняшнего дня до дедлайна.
+        const qreal from = qBound<qreal>(plot.left(), todayX, plot.right());
+        const qreal to = deadline.isValid()
+                             ? qBound<qreal>(plot.left(), xForDate(plot, deadline), plot.right())
+                             : plot.right();
+        const QRectF bar(from, barTop, qMax<qreal>(4.0, to - from), kBarHeight);
+
+        const QColor color = colorForDeadline(deadline);
+        painter.setPen(QPen(color.darker(130), 1.0));
+        painter.setBrush(QBrush(color));
+        painter.drawRoundedRect(bar, 4, 4);
+
+        // Дата дедлайна справа от полосы, а если места нет — слева от неё.
+        if (deadline.isValid()) {
+            const QString dateText = deadline.toString(QStringLiteral("dd.MM.yy"));
+            const int textWidth = metrics.horizontalAdvance(dateText) + kTextGap;
+            qreal textX = to + kTextGap;
+            if (textX + textWidth > plot.right())
+                textX = from - textWidth - kTextGap;
+            painter.setPen(palette().color(QPalette::Disabled, QPalette::WindowText));
+            painter.drawText(QRectF(textX, rowTop, textWidth, kRowHeight),
+                             Qt::AlignLeft | Qt::AlignVCenter, dateText);
+        }
+    }
+
+    // Линия «сегодня» поверх дорожек.
+    painter.setPen(QPen(palette().color(QPalette::Highlight), 1.5, Qt::DashLine));
+    painter.drawLine(QPointF(todayX, plot.top()), QPointF(todayX, plot.bottom()));
 
     // Границы периода под дорожкой.
     painter.setPen(palette().color(QPalette::Disabled, QPalette::WindowText));
