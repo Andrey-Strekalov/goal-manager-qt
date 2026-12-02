@@ -11,6 +11,8 @@ qt_add_executable(goal-manager
     src/windows/mainwindow.cpp
     src/windows/mainwindow.h
     src/ui/mainwindow.ui
+    src/ui/goaltimelinewidget.cpp
+    src/ui/goaltimelinewidget.h
     resources/resources.qrc
     src/core/step.h
     src/core/step.cpp

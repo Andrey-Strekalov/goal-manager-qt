@@ -28,6 +28,19 @@
        </widget>
       </item>
       <item>
+       <widget class="QDateEdit" name="dateEditDeadline">
+        <property name="maximumWidth">
+         <number>120</number>
+        </property>
+        <property name="calendarPopup">
+         <bool>true</bool>
+        </property>
+        <property name="displayFormat">
+         <string>dd.MM.yyyy</string>
+        </property>
+       </widget>
+      </item>
+      <item>
        <widget class="QPushButton" name="btnAdd">
         <property name="text">
          <string>Добавить</string>
