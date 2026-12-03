@@ -28,6 +28,19 @@
        </widget>
       </item>
       <item>
+       <widget class="QLineEdit" name="lineEditDays">
+        <property name="maximumWidth">
+         <number>90</number>
+        </property>
+        <property name="placeholderText">
+         <string>дней</string>
+        </property>
+        <property name="toolTip">
+         <string>Срок в днях от сегодняшнего дня</string>
+        </property>
+       </widget>
+      </item>
+      <item>
        <widget class="QDateEdit" name="dateEditDeadline">
         <property name="maximumWidth">
          <number>120</number>

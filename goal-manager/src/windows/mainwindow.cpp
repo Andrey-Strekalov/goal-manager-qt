@@ -1,16 +1,23 @@
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
 #include "../ui/goaltimelinewidget.h"
+#include "../core/numericfilter.h"
+#include "../core/hoverfilter.h"
 #include <QDebug>
 #include <QTime>
 #include <QDate>
+#include <QFile>
 #include <QMenuBar>
 #include <QToolBar>
 #include <QStatusBar>
 #include <QAction>
 #include <QPushButton>
 #include <QMessageBox>
+#include <QInputDialog>
+#include <QLineEdit>
+#include <QShortcut>
 #include <QStandardItem>
+#include <QTextStream>
 #include <QItemSelectionModel>
 
 MainWindow::MainWindow(QWidget *parent)
@@ -20,6 +27,8 @@ MainWindow::MainWindow(QWidget *parent)
     , listModel(new QStandardItemModel(this))
     , itemDelegate(new ItemDelegate(this))
     , timeline(nullptr)
+    , numericFilter(nullptr)
+    , hoverFilter(nullptr)
 {
     ui->setupUi(this);
 
@@ -36,6 +45,41 @@ MainWindow::MainWindow(QWidget *parent)
 
     ui->dateEditDeadline->setMinimumDate(QDate::currentDate());
     ui->dateEditDeadline->setDate(QDate::currentDate().addDays(7));
+
+    // Срок можно ввести числом дней вместо выбора даты. Фильтр блокирует
+    // всё, кроме цифр, ещё до того, как символ попадёт в поле.
+    numericFilter = new NumericFilter(this);
+    ui->lineEditDays->installEventFilter(numericFilter);
+    connect(numericFilter, &NumericFilter::inputBlocked, this, [this](const QString &reason) {
+        statusBar()->showMessage(QStringLiteral("Заблокировано: %1").arg(reason), 3000);
+    });
+    connect(ui->lineEditDays, &QLineEdit::textChanged, this, &MainWindow::applyDaysToDeadline);
+
+    // Наведение подсвечивает поле, клик показывается в строке состояния.
+    hoverFilter = new HoverFilter(this);
+    ui->lineEditGoalInput->installEventFilter(hoverFilter);
+    ui->lineEditDays->installEventFilter(hoverFilter);
+    connect(hoverFilter, &HoverFilter::fieldClicked, this,
+            [this](const QString &name, const QPoint &position) {
+                statusBar()->showMessage(QStringLiteral("Клик: %1 (%2, %3)")
+                                             .arg(name)
+                                             .arg(position.x())
+                                             .arg(position.y()),
+                                         2000);
+            });
+
+    // Глобальные горячие клавиши: срабатывают при фокусе в любом виджете.
+    auto *saveShortcut = new QShortcut(QKeySequence::Save, this);
+    saveShortcut->setContext(Qt::ApplicationShortcut);
+    connect(saveShortcut, &QShortcut::activated, this, &MainWindow::saveGoals);
+
+    auto *newShortcut = new QShortcut(QKeySequence::New, this);
+    newShortcut->setContext(Qt::ApplicationShortcut);
+    connect(newShortcut, &QShortcut::activated, this, &MainWindow::newGoalEntry);
+
+    auto *findShortcut = new QShortcut(QKeySequence::Find, this);
+    findShortcut->setContext(Qt::ApplicationShortcut);
+    connect(findShortcut, &QShortcut::activated, this, &MainWindow::findGoal);
 
     addGoal("Изучить Qt", QDate::currentDate().addDays(7));
     addGoal("Сделать сквозной проект", QDate::currentDate().addDays(14));
@@ -105,6 +149,68 @@ void MainWindow::addGoal(const QString &title, const QDate &deadline)
     auto *item = new QStandardItem(title);
     item->setData(deadline, GoalTimelineWidget::DeadlineRole);
     listModel->appendRow(item);
+}
+
+void MainWindow::applyDaysToDeadline(const QString &text)
+{
+    bool ok = false;
+    const int days = text.toInt(&ok);
+    if (!ok)
+        return;
+
+    ui->dateEditDeadline->setDate(QDate::currentDate().addDays(qBound(0, days, 3650)));
+    statusBar()->showMessage(QStringLiteral("Дедлайн: через %1 дн.").arg(days), 2000);
+}
+
+void MainWindow::saveGoals()
+{
+    QFile file(QStringLiteral("goals.txt"));
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) {
+        statusBar()->showMessage(QStringLiteral("Не удалось записать goals.txt"), 3000);
+        return;
+    }
+
+    QTextStream out(&file);
+    for (int row = 0; row < listModel->rowCount(); ++row) {
+        const QModelIndex index = listModel->index(row, 0);
+        out << index.data(Qt::DisplayRole).toString() << ';'
+            << index.data(GoalTimelineWidget::DeadlineRole).toDate().toString(Qt::ISODate)
+            << '\n';
+    }
+
+    statusBar()->showMessage(QStringLiteral("Сохранено целей: %1").arg(listModel->rowCount()), 3000);
+}
+
+void MainWindow::newGoalEntry()
+{
+    ui->lineEditGoalInput->clear();
+    ui->lineEditDays->clear();
+    ui->dateEditDeadline->setDate(QDate::currentDate().addDays(7));
+    ui->lineEditGoalInput->setFocus();
+    statusBar()->showMessage(QStringLiteral("Новая цель"), 2000);
+}
+
+void MainWindow::findGoal()
+{
+    bool ok = false;
+    const QString needle = QInputDialog::getText(this, QStringLiteral("Поиск"),
+                                                 QStringLiteral("Название содержит:"),
+                                                 QLineEdit::Normal, QString(), &ok);
+    if (!ok || needle.trimmed().isEmpty())
+        return;
+
+    for (int row = 0; row < listModel->rowCount(); ++row) {
+        const QModelIndex index = listModel->index(row, 0);
+        if (index.data(Qt::DisplayRole).toString().contains(needle, Qt::CaseInsensitive)) {
+            ui->listViewGoals->setCurrentIndex(index);
+            statusBar()->showMessage(QStringLiteral("Найдено: %1")
+                                         .arg(index.data(Qt::DisplayRole).toString()),
+                                     3000);
+            return;
+        }
+    }
+
+    statusBar()->showMessage(QStringLiteral("Ничего не найдено"), 3000);
 }
 
 void MainWindow::saveData()
