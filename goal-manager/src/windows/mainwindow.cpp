@@ -7,10 +7,13 @@
 #include "../core/numericfilter.h"
 #include "../core/hoverfilter.h"
 #include "../core/goalimporter.h"
+#include "../core/goalstorage.h"
 #include <QCloseEvent>
 #include <QDebug>
 #include <QTime>
 #include <QDate>
+#include <QDir>
+#include <QDockWidget>
 #include <QFile>
 #include <QFileDialog>
 #include <QMenu>
@@ -173,6 +176,7 @@ MainWindow::MainWindow(QWidget *parent)
     });
 
     statusBar()->showMessage("Готов к работе");
+    loadGoals();
 }
 
 MainWindow::~MainWindow()
@@ -203,21 +207,56 @@ void MainWindow::saveGoals()
 {
     busyOverlay->showBusy(QStringLiteral("Сохранение списка целей…"));
 
-    QFile file(QStringLiteral("goals.txt"));
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) {
-        finishSaving(QStringLiteral("Не удалось записать goals.txt"));
+    QList<StoredGoal> goals;
+    for (int row = 0; row < listModel->rowCount(); ++row) {
+        const QModelIndex index = listModel->index(row, 0);
+        StoredGoal goal;
+        goal.title = index.data(Qt::DisplayRole).toString();
+        goal.deadline = index.data(GoalTimelineWidget::DeadlineRole).toDate();
+        goals.append(goal);
+    }
+
+    QString problem;
+    if (!GoalStorage::save(goals, GoalStorage::defaultFilePath(), &problem)) {
+        busyOverlay->hideBusy();
+        statusBar()->showMessage(problem, 5000);
+        QMessageBox::warning(this, QStringLiteral("Сохранение"), problem);
         return;
     }
 
-    QTextStream out(&file);
+    finishSaving(QStringLiteral("Сохранено целей: %1").arg(goals.size()));
+}
+
+void MainWindow::saveGoalsToFile()
+{
+    QList<StoredGoal> goals;
     for (int row = 0; row < listModel->rowCount(); ++row) {
         const QModelIndex index = listModel->index(row, 0);
-        out << index.data(Qt::DisplayRole).toString() << ';'
-            << index.data(GoalTimelineWidget::DeadlineRole).toDate().toString(Qt::ISODate)
-            << '\n';
+        StoredGoal goal;
+        goal.title = index.data(Qt::DisplayRole).toString();
+        goal.deadline = index.data(GoalTimelineWidget::DeadlineRole).toDate();
+        goals.append(goal);
     }
 
-    finishSaving(QStringLiteral("Сохранено целей: %1").arg(listModel->rowCount()));
+    QString problem;
+    if (!GoalStorage::save(goals, GoalStorage::defaultFilePath(), &problem))
+        qWarning() << "Автосохранение не выполнено:" << problem;
+}
+
+void MainWindow::loadGoals()
+{
+    QList<StoredGoal> goals;
+    QString problem;
+    if (!GoalStorage::load(GoalStorage::defaultFilePath(), &goals, &problem)) {
+        qInfo() << "Файл данных не загружен:" << problem;
+        return;
+    }
+
+    for (const StoredGoal &goal : goals)
+        addGoal(goal.title, goal.deadline);
+
+    statusBar()->showMessage(QStringLiteral("Загружено целей из файла: %1").arg(goals.size()), 3000);
+    qInfo() << "Загружено целей:" << goals.size() << "из" << GoalStorage::defaultFilePath();
 }
 
 void MainWindow::finishSaving(const QString &message)
@@ -257,6 +296,7 @@ void MainWindow::showEvent(QShowEvent *event)
 void MainWindow::closeEvent(QCloseEvent *event)
 {
     shutdownImportThread();
+    saveGoalsToFile();
 
     if (m_closing) {
         event->accept();
