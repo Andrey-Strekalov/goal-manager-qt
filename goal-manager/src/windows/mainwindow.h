@@ -17,8 +17,11 @@ class HoverFilter;
 class BusyOverlay;
 class ToastNotification;
 class GoalImporter;
+class GoalDatabase;
 class QProgressBar;
 class QThread;
+class QSqlTableModel;
+class QLineEdit;
 
 class MainWindow : public QMainWindow
 {
@@ -50,6 +53,10 @@ private slots:
     void onImportFinished(int accepted, int skipped);
     void onImportFailed(const QString &message);
 
+    void addDatabaseRow();
+    void removeDatabaseRows();
+    void submitDatabaseChanges();
+
 private:
     void addGoal(const QString &title, const QDate &deadline);
     void applyDaysToDeadline(const QString &text);
@@ -72,6 +79,10 @@ private:
     QThread *m_importThread = nullptr;
     GoalImporter *m_importer = nullptr;
     QProgressBar *m_progressBar = nullptr;
+
+    GoalDatabase *m_db = nullptr;
+    QSqlTableModel *m_goalsModel = nullptr;
+    class QTableView *m_dbView = nullptr;
 
     bool m_fadeInDone = false;
     bool m_closing = false;

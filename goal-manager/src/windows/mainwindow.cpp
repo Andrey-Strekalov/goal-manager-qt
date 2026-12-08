@@ -8,6 +8,7 @@
 #include "../core/hoverfilter.h"
 #include "../core/goalimporter.h"
 #include "../core/goalstorage.h"
+#include "../core/goaldatabase.h"
 #include "../ui/filemanagerwidget.h"
 #include <QCloseEvent>
 #include <QDebug>
@@ -30,11 +31,19 @@
 #include <QPropertyAnimation>
 #include <QResizeEvent>
 #include <QShortcut>
+#include <QSqlError>
+#include <QSqlTableModel>
 #include <QShowEvent>
+#include <QTableView>
 #include <QThread>
+#include <QVBoxLayout>
+#include <QHBoxLayout>
 #include <QStandardItem>
 #include <QTextStream>
 #include <QItemSelectionModel>
+
+#include <algorithm>
+#include <functional>
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
@@ -69,6 +78,58 @@ MainWindow::MainWindow(QWidget *parent)
     fileDock->setWidget(new FileManagerWidget(fileDock));
     fileDock->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
     addDockWidget(Qt::RightDockWidgetArea, fileDock);
+
+    // База данных проекта: подключение, схема и панель с таблицей.
+    m_db = new GoalDatabase();
+    QString dbProblem;
+    if (!m_db->open(&dbProblem) || !m_db->ensureSchema(&dbProblem)) {
+        QMessageBox::warning(this, QStringLiteral("База данных"), dbProblem);
+        statusBar()->showMessage(dbProblem, 5000);
+    } else {
+        m_goalsModel = new QSqlTableModel(this, m_db->connection());
+        m_goalsModel->setTable(QStringLiteral("goals"));
+        m_goalsModel->setEditStrategy(QSqlTableModel::OnManualSubmit);
+        m_goalsModel->setHeaderData(1, Qt::Horizontal, QStringLiteral("Цель"));
+        m_goalsModel->setHeaderData(2, Qt::Horizontal, QStringLiteral("Дедлайн"));
+        m_goalsModel->select();
+
+        auto *dbDock = new QDockWidget(QStringLiteral("База данных"), this);
+        dbDock->setObjectName(QStringLiteral("dbDock"));
+        auto *panel = new QWidget(dbDock);
+        auto *panelLayout = new QVBoxLayout(panel);
+        panelLayout->setContentsMargins(8, 8, 8, 8);
+
+        auto *refreshButton = new QPushButton(QStringLiteral("Обновить"), panel);
+        panelLayout->addWidget(refreshButton);
+
+        m_dbView = new QTableView(panel);
+        m_dbView->setModel(m_goalsModel);
+        m_dbView->setSelectionBehavior(QAbstractItemView::SelectRows);
+        m_dbView->setSelectionMode(QAbstractItemView::ExtendedSelection);
+        m_dbView->hideColumn(0);
+        m_dbView->horizontalHeader()->setStretchLastSection(true);
+        panelLayout->addWidget(m_dbView, 1);
+
+        auto *actions = new QHBoxLayout();
+        auto *addRow = new QPushButton(QStringLiteral("Добавить строку"), panel);
+        auto *removeRows = new QPushButton(QStringLiteral("Удалить выбранные"), panel);
+        auto *submit = new QPushButton(QStringLiteral("Сохранить правки"), panel);
+        actions->addWidget(addRow);
+        actions->addWidget(removeRows);
+        actions->addWidget(submit);
+        actions->addStretch();
+        panelLayout->addLayout(actions);
+
+        dbDock->setWidget(panel);
+        addDockWidget(Qt::BottomDockWidgetArea, dbDock);
+
+        connect(refreshButton, &QPushButton::clicked, this, [this] { m_goalsModel->select(); });
+        connect(addRow, &QPushButton::clicked, this, &MainWindow::addDatabaseRow);
+        connect(removeRows, &QPushButton::clicked, this, &MainWindow::removeDatabaseRows);
+        connect(submit, &QPushButton::clicked, this, &MainWindow::submitDatabaseChanges);
+
+        qInfo() << "[DB] панель готова, записей в базе:" << m_db->goalCount();
+    }
 
     // Таймлайн дедлайнов стоит над списком и берёт данные из той же модели.
     timeline = new GoalTimelineWidget(this);
@@ -459,6 +520,54 @@ void MainWindow::findGoal()
     }
 
     statusBar()->showMessage(QStringLiteral("Ничего не найдено"), 3000);
+}
+
+void MainWindow::addDatabaseRow()
+{
+    if (!m_goalsModel)
+        return;
+
+    const int row = m_goalsModel->rowCount();
+    m_goalsModel->insertRow(row);
+    m_goalsModel->setData(m_goalsModel->index(row, 1), QStringLiteral("Новая цель"));
+    m_goalsModel->setData(m_goalsModel->index(row, 2),
+                          QDate::currentDate().addDays(7).toString(Qt::ISODate));
+    statusBar()->showMessage(QStringLiteral("Строка добавлена, сохраните правки"), 3000);
+}
+
+void MainWindow::removeDatabaseRows()
+{
+    if (!m_goalsModel || !m_dbView)
+        return;
+
+    const QModelIndexList rows = m_dbView->selectionModel()->selectedRows();
+    if (rows.isEmpty()) {
+        QMessageBox::information(this, QStringLiteral("База данных"),
+                                 QStringLiteral("Выберите строки для удаления"));
+        return;
+    }
+
+    QList<int> numbers;
+    for (const QModelIndex &index : rows)
+        numbers << index.row();
+    std::sort(numbers.begin(), numbers.end(), std::greater<int>());
+    for (int row : numbers)
+        m_goalsModel->removeRow(row);
+}
+
+void MainWindow::submitDatabaseChanges()
+{
+    if (!m_goalsModel)
+        return;
+
+    if (!m_goalsModel->submitAll()) {
+        const QString message = QStringLiteral("Не удалось сохранить: %1")
+                                    .arg(m_goalsModel->lastError().text());
+        QMessageBox::warning(this, QStringLiteral("База данных"), message);
+        m_goalsModel->revertAll();
+        return;
+    }
+    statusBar()->showMessage(QStringLiteral("Правки записаны в базу"), 3000);
 }
 
 void MainWindow::saveData()
