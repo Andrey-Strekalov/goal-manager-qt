@@ -6,11 +6,13 @@
 #include "../ui/fadedialog.h"
 #include "../core/numericfilter.h"
 #include "../core/hoverfilter.h"
+#include "../core/goalimporter.h"
 #include <QCloseEvent>
 #include <QDebug>
 #include <QTime>
 #include <QDate>
 #include <QFile>
+#include <QFileDialog>
 #include <QMenu>
 #include <QMenuBar>
 #include <QToolBar>
@@ -24,6 +26,7 @@
 #include <QResizeEvent>
 #include <QShortcut>
 #include <QShowEvent>
+#include <QThread>
 #include <QStandardItem>
 #include <QTextStream>
 #include <QItemSelectionModel>
@@ -110,6 +113,9 @@ MainWindow::MainWindow(QWidget *parent)
     });
 
     QMenu *fileMenu = menuBar()->addMenu("Файл");
+    QAction *importAction = fileMenu->addAction("Импорт целей…");
+    connect(importAction, &QAction::triggered, this, &MainWindow::importGoals);
+    fileMenu->addSeparator();
     QAction *exitAction = fileMenu->addAction("Выход");
     connect(exitAction, &QAction::triggered, this, [this]() {
         this->close();
@@ -261,6 +267,59 @@ void MainWindow::showAbout()
 {
     FadeDialog dialog(this);
     dialog.showAnimated();
+}
+
+void MainWindow::ensureImportThread()
+{
+    if (m_importThread)
+        return;
+
+    m_importThread = new QThread(this);
+    m_importer = new GoalImporter();          // без родителя: иначе moveToThread запрещён
+    m_importer->moveToThread(m_importThread);
+    connect(m_importThread, &QThread::finished, m_importer, &QObject::deleteLater);
+
+    connect(this, &MainWindow::importRequested, m_importer, &GoalImporter::parse);
+    connect(m_importer, &GoalImporter::finished,
+            this, &MainWindow::onImportFinished, Qt::QueuedConnection);
+    connect(m_importer, &GoalImporter::errorOccurred,
+            this, &MainWindow::onImportFailed, Qt::QueuedConnection);
+
+    m_importThread->start();
+    qDebug() << "[IMPORT] рабочий поток запущен" << m_importThread;
+}
+
+void MainWindow::importGoals()
+{
+    const QString path = QFileDialog::getOpenFileName(
+        this, QStringLiteral("Импорт целей"), QString(),
+        QStringLiteral("Текст (*.txt *.csv);;Все файлы (*)"));
+    if (path.isEmpty())
+        return;
+
+    ensureImportThread();
+    statusBar()->showMessage(QStringLiteral("Импорт: чтение файла…"));
+    emit importRequested(path);               // вызов уйдёт в рабочий поток очередью
+}
+
+void MainWindow::onImportFinished(int accepted, int skipped)
+{
+    if (m_importer) {
+        const QList<ImportedGoal> goals = m_importer->results();
+        for (const ImportedGoal &goal : goals)
+            addGoal(goal.title, goal.deadline);
+    }
+
+    const QString message = QStringLiteral("Импорт завершён: добавлено %1, пропущено %2")
+                                .arg(accepted).arg(skipped);
+    statusBar()->showMessage(message, 5000);
+    toast->showMessage(message);
+}
+
+void MainWindow::onImportFailed(const QString &message)
+{
+    statusBar()->showMessage(message, 5000);
+    QMessageBox::warning(this, QStringLiteral("Импорт целей"), message);
 }
 
 void MainWindow::newGoalEntry()
