@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include <QWidget>
 
@@ -16,6 +16,10 @@ public:
     explicit FileManagerWidget(QWidget *parent = nullptr);
 
 private slots:
+    void showContextMenu(const QPoint &pos);
+    void copySelected();
+    void renameSelected();
+    void deleteSelected();
     void openSelected();
 
 private:
