@@ -18,6 +18,7 @@
 #include <QDockWidget>
 #include <QFile>
 #include <QFileDialog>
+#include <QHeaderView>
 #include <QMenu>
 #include <QMenuBar>
 #include <QToolBar>
@@ -119,9 +120,11 @@ MainWindow::MainWindow(QWidget *parent)
         auto *addRow = new QPushButton(QStringLiteral("Добавить строку"), panel);
         auto *removeRows = new QPushButton(QStringLiteral("Удалить выбранные"), panel);
         auto *submit = new QPushButton(QStringLiteral("Сохранить правки"), panel);
+        auto *import = new QPushButton(QStringLiteral("Импорт списка в базу"), panel);
         actions->addWidget(addRow);
         actions->addWidget(removeRows);
         actions->addWidget(submit);
+        actions->addWidget(import);
         actions->addStretch();
         panelLayout->addLayout(actions);
 
@@ -133,6 +136,7 @@ MainWindow::MainWindow(QWidget *parent)
         connect(addRow, &QPushButton::clicked, this, &MainWindow::addDatabaseRow);
         connect(removeRows, &QPushButton::clicked, this, &MainWindow::removeDatabaseRows);
         connect(submit, &QPushButton::clicked, this, &MainWindow::submitDatabaseChanges);
+        connect(import, &QPushButton::clicked, this, &MainWindow::importListToDatabase);
 
         qInfo() << "[DB] панель готова, записей в базе:" << m_db->goalCount();
     }
@@ -592,6 +596,40 @@ void MainWindow::submitDatabaseChanges()
         return;
     }
     statusBar()->showMessage(QStringLiteral("Правки записаны в базу"), 3000);
+}
+
+void MainWindow::importListToDatabase()
+{
+    if (!m_db || !m_goalsModel)
+        return;
+    if (listModel->rowCount() == 0) {
+        QMessageBox::information(this, QStringLiteral("База данных"),
+                                 QStringLiteral("Список целей пуст"));
+        return;
+    }
+    if (QMessageBox::question(this, QStringLiteral("Импорт в базу"),
+                              QStringLiteral("Перенести цели списка в базу одной транзакцией?"))
+        != QMessageBox::Yes)
+        return;
+
+    QList<StoredGoal> goals;
+    for (int row = 0; row < listModel->rowCount(); ++row) {
+        const QModelIndex index = listModel->index(row, 0);
+        StoredGoal goal;
+        goal.title = index.data(Qt::DisplayRole).toString();
+        goal.deadline = index.data(GoalTimelineWidget::DeadlineRole).toDate();
+        goals.append(goal);
+    }
+
+    QString problem;
+    if (!m_db->bulkInsert(goals, &problem)) {
+        QMessageBox::warning(this, QStringLiteral("Импорт в базу"), problem);
+        return;
+    }
+
+    m_goalsModel->select();
+    statusBar()->showMessage(QStringLiteral("В базу добавлено целей: %1").arg(goals.size()), 4000);
+    qInfo() << "[DB] пакет записан, всего записей:" << m_db->goalCount();
 }
 
 void MainWindow::saveData()

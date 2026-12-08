@@ -16,6 +16,9 @@ public:
     bool open(QString *error);
     bool ensureSchema(QString *error);
 
+    // Массовая вставка в одной транзакции: либо все строки, либо ни одной.
+    bool bulkInsert(const QList<StoredGoal> &goals, QString *error);
+
     int goalCount() const;
     QSqlDatabase connection() const;
     QString path() const { return m_path; }

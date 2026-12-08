@@ -57,6 +57,7 @@ private slots:
     void addDatabaseRow();
     void removeDatabaseRows();
     void submitDatabaseChanges();
+    void importListToDatabase();
 
 private:
     void addGoal(const QString &title, const QDate &deadline);

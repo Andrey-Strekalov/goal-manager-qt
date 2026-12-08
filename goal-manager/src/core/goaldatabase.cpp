@@ -1,4 +1,4 @@
-﻿#include "goaldatabase.h"
+#include "goaldatabase.h"
 
 #include <QDebug>
 #include <QDir>
@@ -102,4 +102,51 @@ int GoalDatabase::goalCount() const
     if (query.exec(QStringLiteral("SELECT COUNT(*) FROM goals")) && query.next())
         return query.value(0).toInt();
     return -1;
+}
+
+bool GoalDatabase::bulkInsert(const QList<StoredGoal> &goals, QString *error)
+{
+    QSqlDatabase db = connection();
+    if (!db.isOpen()) {
+        if (error)
+            *error = QStringLiteral("База не открыта");
+        return false;
+    }
+    if (!db.transaction()) {
+        if (error)
+            *error = QStringLiteral("Не удалось начать транзакцию: %1")
+                         .arg(db.lastError().text());
+        return false;
+    }
+
+    QSqlQuery query(db);
+    if (!query.prepare(QStringLiteral(
+            "INSERT INTO goals (title, deadline) VALUES (?, ?)"))) {
+        const QString message = query.lastError().text();
+        db.rollback();
+        if (error)
+            *error = message;
+        return false;
+    }
+
+    for (const StoredGoal &goal : goals) {
+        query.bindValue(0, goal.title);
+        query.bindValue(1, goal.deadline.toString(Qt::ISODate));
+        if (!query.exec()) {
+            const QString message = query.lastError().text();
+            db.rollback();                    // откатываем весь пакет
+            if (error)
+                *error = QStringLiteral("Откат пакета: %1").arg(message);
+            return false;
+        }
+    }
+
+    if (!db.commit()) {
+        const QString message = db.lastError().text();
+        db.rollback();
+        if (error)
+            *error = QStringLiteral("Не удалось зафиксировать транзакцию: %1").arg(message);
+        return false;
+    }
+    return true;
 }
