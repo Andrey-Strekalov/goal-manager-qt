@@ -15,7 +15,7 @@ struct StoredGoal
 class GoalStorage
 {
 public:
-    // Файл проекта рядом с рабочим каталогом приложения.
+    // Каталог данных приложения: путь зависит от системы, код не меняется.
     static QString defaultFilePath();
 
     static bool save(const QList<StoredGoal> &goals, const QString &path, QString *error);

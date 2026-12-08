@@ -7,6 +7,7 @@
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QSaveFile>
+#include <QStandardPaths>
 
 namespace {
 constexpr int kFormatVersion = 1;
@@ -14,7 +15,9 @@ constexpr int kFormatVersion = 1;
 
 QString GoalStorage::defaultFilePath()
 {
-    return QDir::current().filePath(QStringLiteral("goals.json"));
+    const QString directory = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    QDir().mkpath(directory);
+    return QDir(directory).filePath(QStringLiteral("goals.json"));
 }
 
 bool GoalStorage::save(const QList<StoredGoal> &goals, const QString &path, QString *error)
