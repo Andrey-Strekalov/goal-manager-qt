@@ -37,6 +37,10 @@ qt_add_executable(goal-manager
     src/core/hoverfilter.cpp
     src/core/goalimporter.h
     src/core/goalimporter.cpp
+    src/core/goalstorage.h
+    src/core/goalstorage.cpp
+    src/ui/filemanagerwidget.h
+    src/ui/filemanagerwidget.cpp
 )
 
 set_property(TARGET goal-manager PROPERTY AUTOUIC_SEARCH_PATHS "${CMAKE_CURRENT_SOURCE_DIR}/src/ui")

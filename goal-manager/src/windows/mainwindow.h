@@ -54,7 +54,8 @@ private:
     void addGoal(const QString &title, const QDate &deadline);
     void applyDaysToDeadline(const QString &text);
     void finishSaving(const QString &message);
-
+    void loadGoals();
+    void saveGoalsToFile();
     void ensureImportThread();
     void shutdownImportThread();
 
