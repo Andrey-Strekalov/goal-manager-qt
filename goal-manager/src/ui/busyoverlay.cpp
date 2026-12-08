@@ -6,6 +6,7 @@
 #include <QGraphicsOpacityEffect>
 #include <QLabel>
 #include <QPainter>
+#include <QParallelAnimationGroup>
 #include <QPropertyAnimation>
 #include <QResizeEvent>
 
@@ -58,7 +59,16 @@ void BusyOverlay::showBusy(const QString &text)
     fade->setEndValue(1.0);
     fade->setEasingCurve(QEasingCurve::OutCubic);
 
+    // Вторая анимация той же группы: спиннер подрастает, пока слои проявляется.
+    const QSize finalSize = m_spinner->size();
+    auto *grow = new QPropertyAnimation(m_spinner, "size", this);
+    grow->setDuration(260);
+    grow->setStartValue(QSize(finalSize.width() / 2, finalSize.height() / 2));
+    grow->setEndValue(finalSize);
+    grow->setEasingCurve(QEasingCurve::OutBack);
+
     m_group->addAnimation(fade);
+    m_group->addAnimation(grow);
 
     raise();
     show();

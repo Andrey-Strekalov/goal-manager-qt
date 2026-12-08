@@ -1,4 +1,4 @@
-#ifndef MAINWINDOW_H
+﻿#ifndef MAINWINDOW_H
 #define MAINWINDOW_H
 
 #include <QMainWindow>
@@ -26,12 +26,15 @@ public:
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
+    void showEvent(QShowEvent *event) override;
+    void closeEvent(QCloseEvent *event) override;
 
 private slots:
     void saveData();
     void saveGoals();
     void newGoalEntry();
     void findGoal();
+    void showAbout();
 
 private:
     void addGoal(const QString &title, const QDate &deadline);
@@ -46,6 +49,8 @@ private:
     NumericFilter *numericFilter;
     HoverFilter *hoverFilter;
     BusyOverlay *busyOverlay;
+    bool m_fadeInDone = false;
+    bool m_closing = false;
 };
 
 #endif // MAINWINDOW_H

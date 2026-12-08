@@ -1,9 +1,11 @@
-#include "mainwindow.h"
+﻿#include "mainwindow.h"
 #include "ui_mainwindow.h"
 #include "../ui/goaltimelinewidget.h"
 #include "../ui/busyoverlay.h"
+#include "../ui/fadedialog.h"
 #include "../core/numericfilter.h"
 #include "../core/hoverfilter.h"
+#include <QCloseEvent>
 #include <QDebug>
 #include <QTime>
 #include <QDate>
@@ -17,8 +19,10 @@
 #include <QMessageBox>
 #include <QInputDialog>
 #include <QLineEdit>
+#include <QPropertyAnimation>
 #include <QResizeEvent>
 #include <QShortcut>
+#include <QShowEvent>
 #include <QStandardItem>
 #include <QTextStream>
 #include <QItemSelectionModel>
@@ -36,7 +40,7 @@ MainWindow::MainWindow(QWidget *parent)
 {
     ui->setupUi(this);
 
-    // Наложение с индикатором поверх окна.
+    // Наложение с индикатором и уведомления поверх окна.
     busyOverlay = new BusyOverlay(ui->centralwidget);
     busyOverlay->setGeometry(ui->centralwidget->rect());
 
@@ -107,6 +111,10 @@ MainWindow::MainWindow(QWidget *parent)
     connect(exitAction, &QAction::triggered, this, [this]() {
         this->close();
     });
+
+    QMenu *helpMenu = menuBar()->addMenu("Справка");
+    QAction *aboutAction = helpMenu->addAction("О программе");
+    connect(aboutAction, &QAction::triggered, this, &MainWindow::showAbout);
 
     QToolBar *toolBar = addToolBar("Инструменты");
     toolBar->addAction("Добавить");
@@ -205,6 +213,50 @@ void MainWindow::resizeEvent(QResizeEvent *event)
     QMainWindow::resizeEvent(event);
     if (busyOverlay && ui->centralwidget)
         busyOverlay->setGeometry(ui->centralwidget->rect());
+}
+
+void MainWindow::showEvent(QShowEvent *event)
+{
+    QMainWindow::showEvent(event);
+    if (m_fadeInDone)
+        return;
+    m_fadeInDone = true;
+
+    // Плавное появление окна: свойство окна верхнего уровня.
+    setWindowOpacity(0.0);
+    auto *animation = new QPropertyAnimation(this, "windowOpacity", this);
+    animation->setDuration(320);
+    animation->setStartValue(0.0);
+    animation->setEndValue(1.0);
+    animation->setEasingCurve(QEasingCurve::InOutQuad);
+    animation->start(QAbstractAnimation::DeleteWhenStopped);
+}
+
+void MainWindow::closeEvent(QCloseEvent *event)
+{
+    if (m_closing) {
+        event->accept();
+        return;
+    }
+    m_closing = true;
+    event->ignore();
+
+    auto *animation = new QPropertyAnimation(this, "windowOpacity", this);
+    animation->setDuration(260);
+    animation->setStartValue(windowOpacity());
+    animation->setEndValue(0.0);
+    animation->setEasingCurve(QEasingCurve::OutQuad);
+    connect(animation, &QPropertyAnimation::finished, this, [this] {
+        setWindowOpacity(1.0);
+        close();
+    });
+    animation->start(QAbstractAnimation::DeleteWhenStopped);
+}
+
+void MainWindow::showAbout()
+{
+    FadeDialog dialog(this);
+    dialog.showAnimated();
 }
 
 void MainWindow::newGoalEntry()
