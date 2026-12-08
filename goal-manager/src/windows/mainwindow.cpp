@@ -1,4 +1,4 @@
-﻿#include "mainwindow.h"
+#include "mainwindow.h"
 #include "ui_mainwindow.h"
 #include "../ui/goaltimelinewidget.h"
 #include "../ui/busyoverlay.h"
@@ -177,6 +177,7 @@ MainWindow::MainWindow(QWidget *parent)
 
 MainWindow::~MainWindow()
 {
+    shutdownImportThread();
     delete ui;
 }
 
@@ -255,6 +256,8 @@ void MainWindow::showEvent(QShowEvent *event)
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
+    shutdownImportThread();
+
     if (m_closing) {
         event->accept();
         return;
@@ -300,6 +303,27 @@ void MainWindow::ensureImportThread()
 
     m_importThread->start();
     qDebug() << "[IMPORT] рабочий поток запущен" << m_importThread;
+}
+
+void MainWindow::shutdownImportThread()
+{
+    if (!m_importThread)
+        return;
+
+    if (m_importThread->isRunning()) {
+        qDebug() << "[IMPORT] остановка: cancel -> quit -> wait";
+        if (m_importer)
+            m_importer->cancel();             // потокобезопасный прямой вызов
+        m_importThread->quit();
+        if (!m_importThread->wait(3000)) {
+            qWarning() << "[IMPORT] поток не завершился за 3 с, применяем terminate";
+            m_importThread->terminate();
+            m_importThread->wait();
+        }
+    }
+
+    m_importThread = nullptr;                 // объект потока удалится как ребёнок окна
+    m_importer = nullptr;                     // рабочий объект удалён по finished
 }
 
 void MainWindow::importGoals()

@@ -1,4 +1,4 @@
-﻿#ifndef MAINWINDOW_H
+#ifndef MAINWINDOW_H
 #define MAINWINDOW_H
 
 #include <QMainWindow>
@@ -56,6 +56,7 @@ private:
     void finishSaving(const QString &message);
 
     void ensureImportThread();
+    void shutdownImportThread();
 
     Ui::MainWindow *ui;
     QTimer *autoSaveTimer;
