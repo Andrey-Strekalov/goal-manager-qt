@@ -1,7 +1,8 @@
-﻿#include "mainwindow.h"
+#include "mainwindow.h"
 #include "ui_mainwindow.h"
 #include "../ui/goaltimelinewidget.h"
 #include "../ui/busyoverlay.h"
+#include "../ui/toastnotification.h"
 #include "../ui/fadedialog.h"
 #include "../core/numericfilter.h"
 #include "../core/hoverfilter.h"
@@ -37,12 +38,14 @@ MainWindow::MainWindow(QWidget *parent)
     , numericFilter(nullptr)
     , hoverFilter(nullptr)
     , busyOverlay(nullptr)
+    , toast(nullptr)
 {
     ui->setupUi(this);
 
     // Наложение с индикатором и уведомления поверх окна.
     busyOverlay = new BusyOverlay(ui->centralwidget);
     busyOverlay->setGeometry(ui->centralwidget->rect());
+    toast = new ToastNotification(this);
 
     // Таймлайн дедлайнов стоит над списком и берёт данные из той же модели.
     timeline = new GoalTimelineWidget(this);
@@ -205,6 +208,7 @@ void MainWindow::finishSaving(const QString &message)
     QTimer::singleShot(350, this, [this, message]() {
         busyOverlay->hideBusy();
         statusBar()->showMessage(message, 3000);
+        toast->showMessage(message);
     });
 }
 

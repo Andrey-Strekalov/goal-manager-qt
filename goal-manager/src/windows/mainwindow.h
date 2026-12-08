@@ -1,4 +1,4 @@
-﻿#ifndef MAINWINDOW_H
+#ifndef MAINWINDOW_H
 #define MAINWINDOW_H
 
 #include <QMainWindow>
@@ -15,6 +15,7 @@ class GoalTimelineWidget;
 class NumericFilter;
 class HoverFilter;
 class BusyOverlay;
+class ToastNotification;
 
 class MainWindow : public QMainWindow
 {
@@ -49,6 +50,7 @@ private:
     NumericFilter *numericFilter;
     HoverFilter *hoverFilter;
     BusyOverlay *busyOverlay;
+    ToastNotification *toast;
     bool m_fadeInDone = false;
     bool m_closing = false;
 };

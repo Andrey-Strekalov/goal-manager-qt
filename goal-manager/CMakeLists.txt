@@ -17,6 +17,8 @@ qt_add_executable(goal-manager
     src/ui/loadingspinner.h
     src/ui/busyoverlay.cpp
     src/ui/busyoverlay.h
+    src/ui/toastnotification.cpp
+    src/ui/toastnotification.h
     src/ui/fadedialog.cpp
     src/ui/fadedialog.h
     resources/resources.qrc
