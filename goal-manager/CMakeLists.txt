@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.19)
+﻿cmake_minimum_required(VERSION 3.19)
 project(goal-manager LANGUAGES CXX)
 
 find_package(Qt6 6.5 REQUIRED COMPONENTS Core Widgets)
@@ -13,6 +13,14 @@ qt_add_executable(goal-manager
     src/ui/mainwindow.ui
     src/ui/goaltimelinewidget.cpp
     src/ui/goaltimelinewidget.h
+    src/ui/loadingspinner.cpp
+    src/ui/loadingspinner.h
+    src/ui/busyoverlay.cpp
+    src/ui/busyoverlay.h
+    src/ui/toastnotification.cpp
+    src/ui/toastnotification.h
+    src/ui/fadedialog.cpp
+    src/ui/fadedialog.h
     resources/resources.qrc
     src/core/step.h
     src/core/step.cpp
