@@ -53,6 +53,7 @@ private slots:
     void onImportFinished(int accepted, int skipped);
     void onImportFailed(const QString &message);
 
+    void filterDatabase(const QString &text);
     void addDatabaseRow();
     void removeDatabaseRows();
     void submitDatabaseChanges();
@@ -82,6 +83,7 @@ private:
 
     GoalDatabase *m_db = nullptr;
     QSqlTableModel *m_goalsModel = nullptr;
+    QLineEdit *m_dbSearch = nullptr;
     class QTableView *m_dbView = nullptr;
 
     bool m_fadeInDone = false;

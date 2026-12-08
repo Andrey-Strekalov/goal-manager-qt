@@ -99,8 +99,13 @@ MainWindow::MainWindow(QWidget *parent)
         auto *panelLayout = new QVBoxLayout(panel);
         panelLayout->setContentsMargins(8, 8, 8, 8);
 
+        auto *searchRow = new QHBoxLayout();
+        m_dbSearch = new QLineEdit(panel);
+        m_dbSearch->setPlaceholderText(QStringLiteral("Поиск по названию"));
         auto *refreshButton = new QPushButton(QStringLiteral("Обновить"), panel);
-        panelLayout->addWidget(refreshButton);
+        searchRow->addWidget(m_dbSearch, 1);
+        searchRow->addWidget(refreshButton);
+        panelLayout->addLayout(searchRow);
 
         m_dbView = new QTableView(panel);
         m_dbView->setModel(m_goalsModel);
@@ -123,6 +128,7 @@ MainWindow::MainWindow(QWidget *parent)
         dbDock->setWidget(panel);
         addDockWidget(Qt::BottomDockWidgetArea, dbDock);
 
+        connect(m_dbSearch, &QLineEdit::textChanged, this, &MainWindow::filterDatabase);
         connect(refreshButton, &QPushButton::clicked, this, [this] { m_goalsModel->select(); });
         connect(addRow, &QPushButton::clicked, this, &MainWindow::addDatabaseRow);
         connect(removeRows, &QPushButton::clicked, this, &MainWindow::removeDatabaseRows);
@@ -520,6 +526,24 @@ void MainWindow::findGoal()
     }
 
     statusBar()->showMessage(QStringLiteral("Ничего не найдено"), 3000);
+}
+
+void MainWindow::filterDatabase(const QString &text)
+{
+    if (!m_goalsModel)
+        return;
+
+    const QString trimmed = text.trimmed();
+    QString filter;
+    if (!trimmed.isEmpty()) {
+        QString safe = trimmed;
+        safe.replace(QLatin1Char('\''), QLatin1String("''"));
+        filter = QStringLiteral("title LIKE '%1%'").arg(safe);
+    }
+
+    m_goalsModel->setFilter(filter);
+    m_goalsModel->select();
+    qDebug() << "[DB] фильтр:" << (filter.isEmpty() ? QStringLiteral("снят") : filter);
 }
 
 void MainWindow::addDatabaseRow()
