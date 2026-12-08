@@ -14,6 +14,7 @@ QT_END_NAMESPACE
 class GoalTimelineWidget;
 class NumericFilter;
 class HoverFilter;
+class BusyOverlay;
 
 class MainWindow : public QMainWindow
 {
@@ -22,6 +23,9 @@ class MainWindow : public QMainWindow
 public:
     MainWindow(QWidget *parent = nullptr);
     ~MainWindow();
+
+protected:
+    void resizeEvent(QResizeEvent *event) override;
 
 private slots:
     void saveData();
@@ -32,6 +36,7 @@ private slots:
 private:
     void addGoal(const QString &title, const QDate &deadline);
     void applyDaysToDeadline(const QString &text);
+    void finishSaving(const QString &message);
 
     Ui::MainWindow *ui;
     QTimer *autoSaveTimer;
@@ -40,6 +45,7 @@ private:
     GoalTimelineWidget *timeline;
     NumericFilter *numericFilter;
     HoverFilter *hoverFilter;
+    BusyOverlay *busyOverlay;
 };
 
 #endif // MAINWINDOW_H

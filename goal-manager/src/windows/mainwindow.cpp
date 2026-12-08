@@ -1,12 +1,14 @@
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
 #include "../ui/goaltimelinewidget.h"
+#include "../ui/busyoverlay.h"
 #include "../core/numericfilter.h"
 #include "../core/hoverfilter.h"
 #include <QDebug>
 #include <QTime>
 #include <QDate>
 #include <QFile>
+#include <QMenu>
 #include <QMenuBar>
 #include <QToolBar>
 #include <QStatusBar>
@@ -15,6 +17,7 @@
 #include <QMessageBox>
 #include <QInputDialog>
 #include <QLineEdit>
+#include <QResizeEvent>
 #include <QShortcut>
 #include <QStandardItem>
 #include <QTextStream>
@@ -29,8 +32,13 @@ MainWindow::MainWindow(QWidget *parent)
     , timeline(nullptr)
     , numericFilter(nullptr)
     , hoverFilter(nullptr)
+    , busyOverlay(nullptr)
 {
     ui->setupUi(this);
+
+    // Наложение с индикатором поверх окна.
+    busyOverlay = new BusyOverlay(ui->centralwidget);
+    busyOverlay->setGeometry(ui->centralwidget->rect());
 
     // Таймлайн дедлайнов стоит над списком и берёт данные из той же модели.
     timeline = new GoalTimelineWidget(this);
@@ -164,9 +172,11 @@ void MainWindow::applyDaysToDeadline(const QString &text)
 
 void MainWindow::saveGoals()
 {
+    busyOverlay->showBusy(QStringLiteral("Сохранение списка целей…"));
+
     QFile file(QStringLiteral("goals.txt"));
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) {
-        statusBar()->showMessage(QStringLiteral("Не удалось записать goals.txt"), 3000);
+        finishSaving(QStringLiteral("Не удалось записать goals.txt"));
         return;
     }
 
@@ -178,7 +188,23 @@ void MainWindow::saveGoals()
             << '\n';
     }
 
-    statusBar()->showMessage(QStringLiteral("Сохранено целей: %1").arg(listModel->rowCount()), 3000);
+    finishSaving(QStringLiteral("Сохранено целей: %1").arg(listModel->rowCount()));
+}
+
+void MainWindow::finishSaving(const QString &message)
+{
+    // Небольшая выдержка, чтобы индикатор не мигал на быстрой записи.
+    QTimer::singleShot(350, this, [this, message]() {
+        busyOverlay->hideBusy();
+        statusBar()->showMessage(message, 3000);
+    });
+}
+
+void MainWindow::resizeEvent(QResizeEvent *event)
+{
+    QMainWindow::resizeEvent(event);
+    if (busyOverlay && ui->centralwidget)
+        busyOverlay->setGeometry(ui->centralwidget->rect());
 }
 
 void MainWindow::newGoalEntry()
