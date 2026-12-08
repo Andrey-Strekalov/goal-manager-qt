@@ -6,17 +6,20 @@
 #include "../ui/fadedialog.h"
 #include "../core/numericfilter.h"
 #include "../core/hoverfilter.h"
+#include "../core/goalimporter.h"
 #include <QCloseEvent>
 #include <QDebug>
 #include <QTime>
 #include <QDate>
 #include <QFile>
+#include <QFileDialog>
 #include <QMenu>
 #include <QMenuBar>
 #include <QToolBar>
 #include <QStatusBar>
 #include <QAction>
 #include <QPushButton>
+#include <QProgressBar>
 #include <QMessageBox>
 #include <QInputDialog>
 #include <QLineEdit>
@@ -24,6 +27,7 @@
 #include <QResizeEvent>
 #include <QShortcut>
 #include <QShowEvent>
+#include <QThread>
 #include <QStandardItem>
 #include <QTextStream>
 #include <QItemSelectionModel>
@@ -46,6 +50,14 @@ MainWindow::MainWindow(QWidget *parent)
     busyOverlay = new BusyOverlay(ui->centralwidget);
     busyOverlay->setGeometry(ui->centralwidget->rect());
     toast = new ToastNotification(this);
+
+    // Строка прогресса живёт в статусной строке и видна только во время импорта.
+    m_progressBar = new QProgressBar(this);
+    m_progressBar->setRange(0, 100);
+    m_progressBar->setValue(0);
+    m_progressBar->setMaximumWidth(240);
+    m_progressBar->hide();
+    statusBar()->addPermanentWidget(m_progressBar);
 
     // Таймлайн дедлайнов стоит над списком и берёт данные из той же модели.
     timeline = new GoalTimelineWidget(this);
@@ -110,6 +122,11 @@ MainWindow::MainWindow(QWidget *parent)
     });
 
     QMenu *fileMenu = menuBar()->addMenu("Файл");
+    QAction *importAction = fileMenu->addAction("Импорт целей…");
+    connect(importAction, &QAction::triggered, this, &MainWindow::importGoals);
+    QAction *cancelImportAction = fileMenu->addAction("Отменить импорт");
+    connect(cancelImportAction, &QAction::triggered, this, &MainWindow::cancelImport);
+    fileMenu->addSeparator();
     QAction *exitAction = fileMenu->addAction("Выход");
     connect(exitAction, &QAction::triggered, this, [this]() {
         this->close();
@@ -160,6 +177,7 @@ MainWindow::MainWindow(QWidget *parent)
 
 MainWindow::~MainWindow()
 {
+    shutdownImportThread();
     delete ui;
 }
 
@@ -238,6 +256,8 @@ void MainWindow::showEvent(QShowEvent *event)
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
+    shutdownImportThread();
+
     if (m_closing) {
         event->accept();
         return;
@@ -261,6 +281,104 @@ void MainWindow::showAbout()
 {
     FadeDialog dialog(this);
     dialog.showAnimated();
+}
+
+void MainWindow::ensureImportThread()
+{
+    if (m_importThread)
+        return;
+
+    m_importThread = new QThread(this);
+    m_importer = new GoalImporter();          // без родителя: иначе moveToThread запрещён
+    m_importer->moveToThread(m_importThread);
+    connect(m_importThread, &QThread::finished, m_importer, &QObject::deleteLater);
+
+    connect(this, &MainWindow::importRequested, m_importer, &GoalImporter::parse);
+    connect(m_importer, &GoalImporter::progressChanged,
+            this, &MainWindow::onImportProgress, Qt::QueuedConnection);
+    connect(m_importer, &GoalImporter::finished,
+            this, &MainWindow::onImportFinished, Qt::QueuedConnection);
+    connect(m_importer, &GoalImporter::errorOccurred,
+            this, &MainWindow::onImportFailed, Qt::QueuedConnection);
+
+    m_importThread->start();
+    qDebug() << "[IMPORT] рабочий поток запущен" << m_importThread;
+}
+
+void MainWindow::shutdownImportThread()
+{
+    if (!m_importThread)
+        return;
+
+    if (m_importThread->isRunning()) {
+        qDebug() << "[IMPORT] остановка: cancel -> quit -> wait";
+        if (m_importer)
+            m_importer->cancel();             // потокобезопасный прямой вызов
+        m_importThread->quit();
+        if (!m_importThread->wait(3000)) {
+            qWarning() << "[IMPORT] поток не завершился за 3 с, применяем terminate";
+            m_importThread->terminate();
+            m_importThread->wait();
+        }
+    }
+
+    m_importThread = nullptr;                 // объект потока удалится как ребёнок окна
+    m_importer = nullptr;                     // рабочий объект удалён по finished
+}
+
+void MainWindow::importGoals()
+{
+    if (m_progressBar->isVisible()) {
+        statusBar()->showMessage(QStringLiteral("Импорт уже выполняется"), 3000);
+        return;
+    }
+
+    const QString path = QFileDialog::getOpenFileName(
+        this, QStringLiteral("Импорт целей"), QString(),
+        QStringLiteral("Текст (*.txt *.csv);;Все файлы (*)"));
+    if (path.isEmpty())
+        return;
+
+    ensureImportThread();
+    m_progressBar->setValue(0);
+    m_progressBar->show();
+    statusBar()->showMessage(QStringLiteral("Импорт: чтение файла…"));
+    emit importRequested(path);               // вызов уйдёт в рабочий поток очередью
+}
+
+void MainWindow::cancelImport()
+{
+    if (m_importer)
+        m_importer->cancel();
+}
+
+void MainWindow::onImportProgress(int percent)
+{
+    m_progressBar->setValue(percent);
+    statusBar()->showMessage(QStringLiteral("Импорт: %1%").arg(percent));
+}
+
+void MainWindow::onImportFinished(int accepted, int skipped)
+{
+    m_progressBar->hide();
+
+    if (m_importer) {
+        const QList<ImportedGoal> goals = m_importer->results();
+        for (const ImportedGoal &goal : goals)
+            addGoal(goal.title, goal.deadline);
+    }
+
+    const QString message = QStringLiteral("Импорт завершён: добавлено %1, пропущено %2")
+                                .arg(accepted).arg(skipped);
+    statusBar()->showMessage(message, 5000);
+    toast->showMessage(message);
+}
+
+void MainWindow::onImportFailed(const QString &message)
+{
+    m_progressBar->hide();
+    statusBar()->showMessage(message, 5000);
+    QMessageBox::warning(this, QStringLiteral("Импорт целей"), message);
 }
 
 void MainWindow::newGoalEntry()

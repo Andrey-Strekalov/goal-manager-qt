@@ -16,6 +16,9 @@ class NumericFilter;
 class HoverFilter;
 class BusyOverlay;
 class ToastNotification;
+class GoalImporter;
+class QProgressBar;
+class QThread;
 
 class MainWindow : public QMainWindow
 {
@@ -24,6 +27,10 @@ class MainWindow : public QMainWindow
 public:
     MainWindow(QWidget *parent = nullptr);
     ~MainWindow();
+
+signals:
+    // Запуск разбора уходит в рабочий поток через очередь событий.
+    void importRequested(const QString &path);
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
@@ -37,10 +44,19 @@ private slots:
     void findGoal();
     void showAbout();
 
+    void importGoals();
+    void cancelImport();
+    void onImportProgress(int percent);
+    void onImportFinished(int accepted, int skipped);
+    void onImportFailed(const QString &message);
+
 private:
     void addGoal(const QString &title, const QDate &deadline);
     void applyDaysToDeadline(const QString &text);
     void finishSaving(const QString &message);
+
+    void ensureImportThread();
+    void shutdownImportThread();
 
     Ui::MainWindow *ui;
     QTimer *autoSaveTimer;
@@ -51,6 +67,11 @@ private:
     HoverFilter *hoverFilter;
     BusyOverlay *busyOverlay;
     ToastNotification *toast;
+
+    QThread *m_importThread = nullptr;
+    GoalImporter *m_importer = nullptr;
+    QProgressBar *m_progressBar = nullptr;
+
     bool m_fadeInDone = false;
     bool m_closing = false;
 };
