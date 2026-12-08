@@ -67,3 +67,39 @@ bool GoalDatabase::open(QString *error)
     qDebug() << "[DB] база открыта:" << m_path;
     return true;
 }
+
+bool GoalDatabase::ensureSchema(QString *error)
+{
+    QSqlQuery query(connection());
+
+    const QString createTable = QStringLiteral(
+        "CREATE TABLE IF NOT EXISTS goals ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "title TEXT NOT NULL UNIQUE,"
+        "deadline TEXT NOT NULL)");
+
+    if (!query.exec(createTable)) {
+        if (error)
+            *error = QStringLiteral("Не удалось создать таблицу: %1")
+                         .arg(query.lastError().text());
+        return false;
+    }
+
+    const QString createIndex = QStringLiteral(
+        "CREATE INDEX IF NOT EXISTS idx_goals_title ON goals(title)");
+    if (!query.exec(createIndex)) {
+        if (error)
+            *error = QStringLiteral("Не удалось создать индекс: %1")
+                         .arg(query.lastError().text());
+        return false;
+    }
+    return true;
+}
+
+int GoalDatabase::goalCount() const
+{
+    QSqlQuery query(connection());
+    if (query.exec(QStringLiteral("SELECT COUNT(*) FROM goals")) && query.next())
+        return query.value(0).toInt();
+    return -1;
+}

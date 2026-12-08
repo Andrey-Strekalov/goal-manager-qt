@@ -6,7 +6,7 @@
 
 #include "goalstorage.h"
 
-// Слой доступа к базе проекта: подключение и путь к файлу.
+// Слой доступа к базе проекта: подключение, схема, массовая вставка.
 class GoalDatabase
 {
 public:
@@ -14,7 +14,9 @@ public:
     ~GoalDatabase();
 
     bool open(QString *error);
+    bool ensureSchema(QString *error);
 
+    int goalCount() const;
     QSqlDatabase connection() const;
     QString path() const { return m_path; }
 
