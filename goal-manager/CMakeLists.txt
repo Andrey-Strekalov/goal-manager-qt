@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.19)
 project(goal-manager LANGUAGES CXX)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Widgets)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Widgets Sql)
 
 qt_standard_project_setup()
 
@@ -39,6 +39,8 @@ qt_add_executable(goal-manager
     src/core/goalimporter.cpp
     src/core/goalstorage.h
     src/core/goalstorage.cpp
+    src/core/goaldatabase.h
+    src/core/goaldatabase.cpp
     src/ui/filemanagerwidget.h
     src/ui/filemanagerwidget.cpp
 )
@@ -49,6 +51,7 @@ target_link_libraries(goal-manager
     PRIVATE
         Qt::Core
         Qt::Widgets
+        Qt::Sql
 )
 
 install(TARGETS goal-manager
