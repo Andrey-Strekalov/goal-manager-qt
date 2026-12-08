@@ -17,6 +17,7 @@ class HoverFilter;
 class BusyOverlay;
 class ToastNotification;
 class GoalImporter;
+class QProgressBar;
 class QThread;
 
 class MainWindow : public QMainWindow
@@ -44,6 +45,8 @@ private slots:
     void showAbout();
 
     void importGoals();
+    void cancelImport();
+    void onImportProgress(int percent);
     void onImportFinished(int accepted, int skipped);
     void onImportFailed(const QString &message);
 
@@ -66,6 +69,7 @@ private:
 
     QThread *m_importThread = nullptr;
     GoalImporter *m_importer = nullptr;
+    QProgressBar *m_progressBar = nullptr;
 
     bool m_fadeInDone = false;
     bool m_closing = false;
