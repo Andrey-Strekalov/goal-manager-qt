@@ -19,6 +19,14 @@ public:
     // Массовая вставка в одной транзакции: либо все строки, либо ни одной.
     bool bulkInsert(const QList<StoredGoal> &goals, QString *error);
 
+    // Замена всего содержимого таблицы одной транзакцией.
+    bool replaceAll(const QList<StoredGoal> &goals, QString *error);
+
+    QList<StoredGoal> allGoals(QString *error) const;
+    bool insertGoal(const StoredGoal &goal, QString *error);
+    bool removeGoal(const QString &title, QString *error);
+    bool clearGoals(QString *error);
+
     int goalCount() const;
     QSqlDatabase connection() const;
     QString path() const { return m_path; }
