@@ -8,6 +8,7 @@
 #include "../core/hoverfilter.h"
 #include "../core/goalimporter.h"
 #include "../core/goalstorage.h"
+#include "../ui/filemanagerwidget.h"
 #include <QCloseEvent>
 #include <QDebug>
 #include <QTime>
@@ -61,6 +62,13 @@ MainWindow::MainWindow(QWidget *parent)
     m_progressBar->setMaximumWidth(240);
     m_progressBar->hide();
     statusBar()->addPermanentWidget(m_progressBar);
+
+    // Панель файлов проекта: дерево каталога данных и метаинформация.
+    auto *fileDock = new QDockWidget(QStringLiteral("Файлы проекта"), this);
+    fileDock->setObjectName(QStringLiteral("fileDock"));
+    fileDock->setWidget(new FileManagerWidget(fileDock));
+    fileDock->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
+    addDockWidget(Qt::RightDockWidgetArea, fileDock);
 
     // Таймлайн дедлайнов стоит над списком и берёт данные из той же модели.
     timeline = new GoalTimelineWidget(this);

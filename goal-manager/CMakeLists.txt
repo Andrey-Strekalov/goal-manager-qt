@@ -1,4 +1,4 @@
-﻿cmake_minimum_required(VERSION 3.19)
+cmake_minimum_required(VERSION 3.19)
 project(goal-manager LANGUAGES CXX)
 
 find_package(Qt6 6.5 REQUIRED COMPONENTS Core Widgets)
@@ -39,6 +39,8 @@ qt_add_executable(goal-manager
     src/core/goalimporter.cpp
     src/core/goalstorage.h
     src/core/goalstorage.cpp
+    src/ui/filemanagerwidget.h
+    src/ui/filemanagerwidget.cpp
 )
 
 set_property(TARGET goal-manager PROPERTY AUTOUIC_SEARCH_PATHS "${CMAKE_CURRENT_SOURCE_DIR}/src/ui")
