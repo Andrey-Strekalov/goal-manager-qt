@@ -1,4 +1,4 @@
-#include "mainwindow.h"
+﻿#include "mainwindow.h"
 #include "ui_mainwindow.h"
 #include "../ui/goaltimelinewidget.h"
 #include "../ui/busyoverlay.h"
@@ -32,6 +32,9 @@
 #include <QMessageBox>
 #include <QInputDialog>
 #include <QLineEdit>
+#include <QIntValidator>
+#include <QRegularExpression>
+#include <QRegularExpressionValidator>
 #include <QPropertyAnimation>
 #include <QResizeEvent>
 #include <QShortcut>
@@ -392,6 +395,7 @@ void MainWindow::applyDaysToDeadline(const QString &text)
 
 void MainWindow::saveGoals()
 {
+    qInfo() << "[SAVE] сохранение списка, целей:" << listModel->rowCount();
     busyOverlay->showBusy(QStringLiteral("Сохранение списка целей…"));
 
     QList<StoredGoal> goals;
@@ -459,6 +463,7 @@ void MainWindow::showEvent(QShowEvent *event)
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
+    qInfo() << "[UI] закрытие окна, целей в списке:" << listModel->rowCount();
     shutdownImportThread();
     saveGoalsToFile();
 
@@ -847,6 +852,7 @@ void MainWindow::setupSyncDock()
     connect(stopButton, &QPushButton::clicked, this, &MainWindow::stopSync);
     connect(sendButton, &QPushButton::clicked, this, &MainWindow::sendSyncMessage);
     connect(m_syncMessage, &QLineEdit::returnPressed, this, &MainWindow::sendSyncMessage);
+
     connect(m_peerList, &QListWidget::itemSelectionChanged, this, [this] {
         const auto items = m_peerList->selectedItems();
         if (items.isEmpty())
@@ -880,6 +886,7 @@ void MainWindow::startSync()
 
 void MainWindow::stopSync()
 {
+    qInfo() << "[UDP] остановка синхронизации";
     m_sync->stop();
     m_peerList->clear();
     statusBar()->showMessage(QStringLiteral("Синхронизация остановлена"), 3000);
@@ -1066,6 +1073,7 @@ void MainWindow::replaceProjectData(const QList<StoredGoal> &goals, const QStrin
 
 void MainWindow::exportProjectJson()
 {
+    qInfo() << "[EXPORT] JSON";
     const QString suggested = ProjectIO::defaultDirectory() + QStringLiteral("/goals-export.json");
     const QString path = QFileDialog::getSaveFileName(
         this, QStringLiteral("Экспорт проекта в JSON"), suggested,
@@ -1085,6 +1093,7 @@ void MainWindow::exportProjectJson()
 
 void MainWindow::importProjectJson()
 {
+    qInfo() << "[IMPORT] JSON";
     const QString path = QFileDialog::getOpenFileName(
         this, QStringLiteral("Импорт проекта из JSON"), ProjectIO::defaultDirectory(),
         QStringLiteral("JSON (*.json);;Все файлы (*)"));
@@ -1109,6 +1118,7 @@ void MainWindow::importProjectJson()
 
 void MainWindow::exportProjectXml()
 {
+    qInfo() << "[EXPORT] XML";
     const QString suggested = ProjectIO::defaultDirectory() + QStringLiteral("/goals-export.xml");
     const QString path = QFileDialog::getSaveFileName(
         this, QStringLiteral("Экспорт проекта в XML"), suggested,
@@ -1128,6 +1138,7 @@ void MainWindow::exportProjectXml()
 
 void MainWindow::importProjectXml()
 {
+    qInfo() << "[IMPORT] XML";
     const QString path = QFileDialog::getOpenFileName(
         this, QStringLiteral("Импорт проекта из XML"), ProjectIO::defaultDirectory(),
         QStringLiteral("XML (*.xml);;Все файлы (*)"));
@@ -1152,6 +1163,7 @@ void MainWindow::importProjectXml()
 
 void MainWindow::compareFormats()
 {
+    qInfo() << "[COMPARE] JSON и XML";
     const QList<StoredGoal> goals = currentGoals();
     if (goals.isEmpty()) {
         QMessageBox::information(this, QStringLiteral("Сравнение форматов"),
