@@ -1,4 +1,4 @@
-﻿#ifndef MAINWINDOW_H
+#ifndef MAINWINDOW_H
 #define MAINWINDOW_H
 
 #include <QMainWindow>
@@ -20,6 +20,7 @@ class ToastNotification;
 class GoalImporter;
 class GoalDatabase;
 class UdpSync;
+class HolidayClient;
 class QProgressBar;
 class QThread;
 class QSqlTableModel;
@@ -70,6 +71,10 @@ private slots:
     void onSyncMessage(const QString &from, const QString &text);
     void onPeerDiscovered(const QHostAddress &address, quint16 port, const QString &name);
 
+    void refreshHolidays();
+    void onHolidaysReceived(const QJsonObject &payload, bool fromCache);
+    void onHolidaysFailed(const QString &message);
+
 private:
     void addGoal(const QString &title, const QDate &deadline);
     void applyDaysToDeadline(const QString &text);
@@ -80,6 +85,8 @@ private:
     void ensureImportThread();
     void shutdownImportThread();
     void setupSyncDock();
+    void setupHolidayDock();
+    void displayHolidays(const QJsonObject &payload, bool fromCache);
 
     Ui::MainWindow *ui;
     QTimer *autoSaveTimer;
@@ -109,6 +116,10 @@ private:
     QListWidget *m_peerList = nullptr;
     QPlainTextEdit *m_incoming = nullptr;
     QPlainTextEdit *m_outgoing = nullptr;
+
+    HolidayClient *m_holidays = nullptr;
+    QPlainTextEdit *m_holidayView = nullptr;
+    QLabel *m_holidaySource = nullptr;
 
     bool m_fadeInDone = false;
     bool m_closing = false;
