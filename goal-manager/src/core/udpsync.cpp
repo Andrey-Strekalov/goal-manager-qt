@@ -1,4 +1,4 @@
-#include "udpsync.h"
+﻿#include "udpsync.h"
 
 #include <QAbstractSocket>
 #include <QDebug>
@@ -168,6 +168,7 @@ void UdpSync::sendPacket(QUdpSocket *socket, const QByteArray &datagram,
 bool UdpSync::sendMessage(const QHostAddress &address, quint16 port,
                           const QString &text, QString *error)
 {
+    Q_ASSERT(m_chatSocket != nullptr);
     if (!isRunning()) {
         if (error)
             *error = QStringLiteral("Синхронизация не запущена");

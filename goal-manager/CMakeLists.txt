@@ -41,6 +41,8 @@ qt_add_executable(goal-manager
     src/core/goalstorage.cpp
     src/core/goaldatabase.h
     src/core/goaldatabase.cpp
+    src/core/logger.h
+    src/core/logger.cpp
     src/core/udpsync.h
     src/core/udpsync.cpp
     src/core/holidayclient.h

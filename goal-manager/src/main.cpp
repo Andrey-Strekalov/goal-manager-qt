@@ -2,11 +2,22 @@
 #include <QDebug>
 #include "core/goalvalidator.h"
 #include "core/goalcalculator.h"
+#include "core/logger.h"
 #include <QApplication>
 
 int main(int argc, char *argv[])
 {
     QApplication a(argc, argv);
+
+    // Журнал ставится до создания окна: тогда в лог попадает всё, включая
+    // сообщения конструктора и ошибки подключения к базе.
+    if (Logger::install())
+        qInfo() << "Журнал открыт:" << Logger::logPath();
+    else
+        qWarning() << "Не удалось открыть журнал, сообщения идут только в консоль";
+
+    qInfo() << "Приложение запущено, версия Qt" << QT_VERSION_STR;
+
     MainWindow w;
     w.show();
 
@@ -28,5 +39,8 @@ int main(int argc, char *argv[])
     // Выведет false и "Название цели не может быть пустым."
 
 
-    return QApplication::exec();
+    const int code = QApplication::exec();
+    qInfo() << "Приложение завершено, код" << code;
+    Logger::shutdown();
+    return code;
 }

@@ -1,4 +1,4 @@
-#include "mainwindow.h"
+﻿#include "mainwindow.h"
 #include "ui_mainwindow.h"
 #include "../ui/goaltimelinewidget.h"
 #include "../ui/busyoverlay.h"
@@ -32,6 +32,9 @@
 #include <QMessageBox>
 #include <QInputDialog>
 #include <QLineEdit>
+#include <QIntValidator>
+#include <QRegularExpression>
+#include <QRegularExpressionValidator>
 #include <QPropertyAnimation>
 #include <QResizeEvent>
 #include <QShortcut>
@@ -70,6 +73,11 @@ MainWindow::MainWindow(QWidget *parent)
     , toast(nullptr)
 {
     ui->setupUi(this);
+
+    // Валидация полей ввода: недопустимые символы и диапазоны отсекаются до сохранения.
+    ui->lineEditGoalInput->setValidator(new QRegularExpressionValidator(
+        QRegularExpression(QStringLiteral("[^;]{0,200}")), this));
+    ui->lineEditDays->setValidator(new QIntValidator(1, 3650, this));
 
     // Наложение с индикатором и уведомления поверх окна.
     busyOverlay = new BusyOverlay(ui->centralwidget);
@@ -323,6 +331,15 @@ MainWindow::~MainWindow()
 
 void MainWindow::addGoal(const QString &title, const QDate &deadline)
 {
+    Q_ASSERT(listModel != nullptr);
+    Q_ASSERT(m_db != nullptr);
+
+    // Инвариант данных: пустое имя или неверная дата ломают список и таймлайн.
+    if (title.trimmed().isEmpty() || !deadline.isValid()) {
+        qWarning() << "[GOAL] пропущена некорректная цель:" << title << deadline;
+        return;
+    }
+
     if (!m_db) {
         // До инициализации базы цели некуда писать.
         return;
@@ -342,8 +359,18 @@ void MainWindow::addGoal(const QString &title, const QDate &deadline)
 
 void MainWindow::reloadGoalsFromDatabase()
 {
+    Q_ASSERT(listModel != nullptr);
+    Q_ASSERT(m_goalsModel != nullptr);
+
     if (!m_db || !m_goalsModel)
         return;
+
+    // Не теряем правки, которые пользователь внёс в таблицу и не сохранил.
+    if (m_goalsModel->isDirty() && !m_goalsModel->submitAll()) {
+        qWarning() << "[DB] не удалось записать правки перед перечитыванием:"
+                   << m_goalsModel->lastError().text();
+        m_goalsModel->revertAll();
+    }
 
     QString problem;
     const QList<StoredGoal> goals = m_db->allGoals(&problem);
@@ -392,6 +419,7 @@ void MainWindow::applyDaysToDeadline(const QString &text)
 
 void MainWindow::saveGoals()
 {
+    qInfo() << "[SAVE] сохранение списка, целей:" << listModel->rowCount();
     busyOverlay->showBusy(QStringLiteral("Сохранение списка целей…"));
 
     QList<StoredGoal> goals;
@@ -459,6 +487,7 @@ void MainWindow::showEvent(QShowEvent *event)
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
+    qInfo() << "[UI] закрытие окна, целей в списке:" << listModel->rowCount();
     shutdownImportThread();
     saveGoalsToFile();
 
@@ -638,8 +667,12 @@ void MainWindow::filterDatabase(const QString &text)
     QString filter;
     if (!trimmed.isEmpty()) {
         QString safe = trimmed;
+        // Символы шаблона LIKE экранируются, иначе «%» вернёт все строки.
+        safe.replace(QLatin1Char('\\'), QLatin1String("\\\\"));
+        safe.replace(QLatin1Char('%'), QLatin1String("\\%"));
+        safe.replace(QLatin1Char('_'), QLatin1String("\\_"));
         safe.replace(QLatin1Char('\''), QLatin1String("''"));
-        filter = QStringLiteral("title LIKE '%1%'").arg(safe);
+        filter = QStringLiteral("title LIKE '%1%' ESCAPE '\\'").arg(safe);
     }
 
     m_goalsModel->setFilter(filter);
@@ -847,6 +880,13 @@ void MainWindow::setupSyncDock()
     connect(stopButton, &QPushButton::clicked, this, &MainWindow::stopSync);
     connect(sendButton, &QPushButton::clicked, this, &MainWindow::sendSyncMessage);
     connect(m_syncMessage, &QLineEdit::returnPressed, this, &MainWindow::sendSyncMessage);
+
+    // Имя без посторонних символов, адрес — только цифры и точки.
+    m_syncName->setValidator(new QRegularExpressionValidator(
+        QRegularExpression(QStringLiteral("[A-Za-zА-Яа-я0-9 _-]{0,32}")), this));
+    m_syncTarget->setValidator(new QRegularExpressionValidator(
+        QRegularExpression(QStringLiteral("(\\d{0,3}\\.){0,3}\\d{0,3}")), this));
+    m_syncMessage->setMaxLength(500);
     connect(m_peerList, &QListWidget::itemSelectionChanged, this, [this] {
         const auto items = m_peerList->selectedItems();
         if (items.isEmpty())
@@ -880,6 +920,7 @@ void MainWindow::startSync()
 
 void MainWindow::stopSync()
 {
+    qInfo() << "[UDP] остановка синхронизации";
     m_sync->stop();
     m_peerList->clear();
     statusBar()->showMessage(QStringLiteral("Синхронизация остановлена"), 3000);
@@ -1066,6 +1107,7 @@ void MainWindow::replaceProjectData(const QList<StoredGoal> &goals, const QStrin
 
 void MainWindow::exportProjectJson()
 {
+    qInfo() << "[EXPORT] JSON";
     const QString suggested = ProjectIO::defaultDirectory() + QStringLiteral("/goals-export.json");
     const QString path = QFileDialog::getSaveFileName(
         this, QStringLiteral("Экспорт проекта в JSON"), suggested,
@@ -1085,6 +1127,7 @@ void MainWindow::exportProjectJson()
 
 void MainWindow::importProjectJson()
 {
+    qInfo() << "[IMPORT] JSON";
     const QString path = QFileDialog::getOpenFileName(
         this, QStringLiteral("Импорт проекта из JSON"), ProjectIO::defaultDirectory(),
         QStringLiteral("JSON (*.json);;Все файлы (*)"));
@@ -1109,6 +1152,7 @@ void MainWindow::importProjectJson()
 
 void MainWindow::exportProjectXml()
 {
+    qInfo() << "[EXPORT] XML";
     const QString suggested = ProjectIO::defaultDirectory() + QStringLiteral("/goals-export.xml");
     const QString path = QFileDialog::getSaveFileName(
         this, QStringLiteral("Экспорт проекта в XML"), suggested,
@@ -1128,6 +1172,7 @@ void MainWindow::exportProjectXml()
 
 void MainWindow::importProjectXml()
 {
+    qInfo() << "[IMPORT] XML";
     const QString path = QFileDialog::getOpenFileName(
         this, QStringLiteral("Импорт проекта из XML"), ProjectIO::defaultDirectory(),
         QStringLiteral("XML (*.xml);;Все файлы (*)"));
@@ -1152,6 +1197,7 @@ void MainWindow::importProjectXml()
 
 void MainWindow::compareFormats()
 {
+    qInfo() << "[COMPARE] JSON и XML";
     const QList<StoredGoal> goals = currentGoals();
     if (goals.isEmpty()) {
         QMessageBox::information(this, QStringLiteral("Сравнение форматов"),
