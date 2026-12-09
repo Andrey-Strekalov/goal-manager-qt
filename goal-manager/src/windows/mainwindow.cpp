@@ -1,4 +1,4 @@
-﻿#include "mainwindow.h"
+#include "mainwindow.h"
 #include "ui_mainwindow.h"
 #include "../ui/goaltimelinewidget.h"
 #include "../ui/busyoverlay.h"
@@ -332,9 +332,8 @@ void MainWindow::reloadGoalsFromDatabase()
         listModel->appendRow(item);
     }
 
-    // Панель таблицы показывает то же содержимое.
-    if (m_dbSearch && !m_dbSearch->text().trimmed().isEmpty())
-        m_goalsModel->select();
+    // Панель таблицы перечитывает базу: она обязана показывать то же, что список.
+    m_goalsModel->select();
 }
 
 void MainWindow::exportGoalsToJson()
@@ -623,15 +622,31 @@ void MainWindow::filterDatabase(const QString &text)
 
 void MainWindow::addDatabaseRow()
 {
-    if (!m_goalsModel)
+    if (!m_db) {
+        return;
+    }
+
+    // Строка сразу попадает в базу, иначе список и таймлайн о ней не узнают.
+    bool ok = false;
+    const QString title = QInputDialog::getText(this, QStringLiteral("Новая цель"),
+                                                QStringLiteral("Название цели:"),
+                                                QLineEdit::Normal, QString(), &ok)
+                              .trimmed();
+    if (!ok || title.isEmpty())
         return;
 
-    const int row = m_goalsModel->rowCount();
-    m_goalsModel->insertRow(row);
-    m_goalsModel->setData(m_goalsModel->index(row, 1), QStringLiteral("Новая цель"));
-    m_goalsModel->setData(m_goalsModel->index(row, 2),
-                          QDate::currentDate().addDays(7).toString(Qt::ISODate));
-    statusBar()->showMessage(QStringLiteral("Строка добавлена, сохраните правки"), 3000);
+    StoredGoal goal;
+    goal.title = title;
+    goal.deadline = QDate::currentDate().addDays(7);
+
+    QString problem;
+    if (!m_db->insertGoal(goal, &problem)) {
+        QMessageBox::warning(this, QStringLiteral("База данных"), problem);
+        return;
+    }
+
+    reloadGoalsFromDatabase();
+    statusBar()->showMessage(QStringLiteral("Цель добавлена в базу: %1").arg(title), 3000);
 }
 
 void MainWindow::removeDatabaseRows()
@@ -646,12 +661,28 @@ void MainWindow::removeDatabaseRows()
         return;
     }
 
+    if (QMessageBox::question(this, QStringLiteral("Удаление"),
+                              QStringLiteral("Удалить выбранные строки: %1?").arg(rows.size()))
+        != QMessageBox::Yes)
+        return;
+
     QList<int> numbers;
     for (const QModelIndex &index : rows)
         numbers << index.row();
     std::sort(numbers.begin(), numbers.end(), std::greater<int>());
     for (int row : numbers)
         m_goalsModel->removeRow(row);
+
+    // Удаление из модели ещё не изменение базы: сохраняем сразу.
+    if (!m_goalsModel->submitAll()) {
+        QMessageBox::warning(this, QStringLiteral("База данных"),
+                             m_goalsModel->lastError().text());
+        m_goalsModel->revertAll();
+        return;
+    }
+
+    reloadGoalsFromDatabase();
+    statusBar()->showMessage(QStringLiteral("Удалено строк: %1").arg(numbers.size()), 3000);
 }
 
 void MainWindow::submitDatabaseChanges()
@@ -666,6 +697,9 @@ void MainWindow::submitDatabaseChanges()
         m_goalsModel->revertAll();
         return;
     }
+
+    // Главное: после записи в базу перечитываем список и таймлайн.
+    reloadGoalsFromDatabase();
     statusBar()->showMessage(QStringLiteral("Правки записаны в базу"), 3000);
 }
 
