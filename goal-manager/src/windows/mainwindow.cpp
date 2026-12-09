@@ -970,6 +970,17 @@ void MainWindow::setupHolidayDock()
 
 void MainWindow::refreshHolidays()
 {
+    // Свежий кэш (моложе часа) не требует сети.
+    QJsonObject cached;
+    QDateTime savedAt;
+    QString cacheProblem;
+    if (m_holidays->loadCached(&cached, &savedAt, &cacheProblem) && savedAt.isValid()
+        && savedAt.secsTo(QDateTime::currentDateTime()) < 3600) {
+        displayHolidays(cached, true);
+        statusBar()->showMessage(QStringLiteral("Кэш моложе часа, запрос не нужен"), 4000);
+        return;
+    }
+
     m_holidaySource->setText(QStringLiteral("Запрос к сервису…"));
     m_holidays->requestHolidays();
 }
