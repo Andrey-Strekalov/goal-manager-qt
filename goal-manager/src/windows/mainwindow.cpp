@@ -11,6 +11,7 @@
 #include "../core/goaldatabase.h"
 #include "../core/udpsync.h"
 #include "../core/holidayclient.h"
+#include "../core/projectio.h"
 #include "../ui/filemanagerwidget.h"
 #include <QCloseEvent>
 #include <QDebug>
@@ -38,6 +39,7 @@
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QSqlError>
+#include <QStandardPaths>
 #include <QSqlTableModel>
 #include <QShowEvent>
 #include <QSpinBox>
@@ -237,6 +239,19 @@ MainWindow::MainWindow(QWidget *parent)
     connect(importAction, &QAction::triggered, this, &MainWindow::importGoals);
     QAction *cancelImportAction = fileMenu->addAction("Отменить импорт");
     connect(cancelImportAction, &QAction::triggered, this, &MainWindow::cancelImport);
+    fileMenu->addSeparator();
+
+    QAction *exportJsonAction = fileMenu->addAction("Экспорт проекта в JSON…");
+    connect(exportJsonAction, &QAction::triggered, this, &MainWindow::exportProjectJson);
+    QAction *importJsonAction = fileMenu->addAction("Импорт проекта из JSON…");
+    connect(importJsonAction, &QAction::triggered, this, &MainWindow::importProjectJson);
+    QAction *exportXmlAction = fileMenu->addAction("Экспорт проекта в XML…");
+    connect(exportXmlAction, &QAction::triggered, this, &MainWindow::exportProjectXml);
+    QAction *importXmlAction = fileMenu->addAction("Импорт проекта из XML…");
+    connect(importXmlAction, &QAction::triggered, this, &MainWindow::importProjectXml);
+    QAction *compareAction = fileMenu->addAction("Сравнить JSON и XML…");
+    connect(compareAction, &QAction::triggered, this, &MainWindow::compareFormats);
+
     fileMenu->addSeparator();
     QAction *exitAction = fileMenu->addAction("Выход");
     connect(exitAction, &QAction::triggered, this, [this]() {
@@ -955,6 +970,17 @@ void MainWindow::setupHolidayDock()
 
 void MainWindow::refreshHolidays()
 {
+    // Свежий кэш (моложе часа) не требует сети.
+    QJsonObject cached;
+    QDateTime savedAt;
+    QString cacheProblem;
+    if (m_holidays->loadCached(&cached, &savedAt, &cacheProblem) && savedAt.isValid()
+        && savedAt.secsTo(QDateTime::currentDateTime()) < 3600) {
+        displayHolidays(cached, true);
+        statusBar()->showMessage(QStringLiteral("Кэш моложе часа, запрос не нужен"), 4000);
+        return;
+    }
+
     m_holidaySource->setText(QStringLiteral("Запрос к сервису…"));
     m_holidays->requestHolidays();
 }
@@ -1007,6 +1033,165 @@ void MainWindow::onHolidaysFailed(const QString &message)
     m_holidaySource->setText(QStringLiteral("Ошибка: %1").arg(message));
     statusBar()->showMessage(message, 5000);
     QMessageBox::warning(this, QStringLiteral("Праздники"), message);
+}
+
+QList<StoredGoal> MainWindow::currentGoals() const
+{
+    QList<StoredGoal> goals;
+    for (int row = 0; row < listModel->rowCount(); ++row) {
+        const QModelIndex index = listModel->index(row, 0);
+        StoredGoal goal;
+        goal.title = index.data(Qt::DisplayRole).toString();
+        goal.deadline = index.data(GoalTimelineWidget::DeadlineRole).toDate();
+        goals.append(goal);
+    }
+    return goals;
+}
+
+void MainWindow::replaceProjectData(const QList<StoredGoal> &goals, const QString &source)
+{
+    if (!m_db)
+        return;
+
+    QString problem;
+    if (!m_db->replaceAll(goals, &problem)) {
+        QMessageBox::warning(this, QStringLiteral("Импорт"), problem);
+        return;
+    }
+
+    reloadGoalsFromDatabase();
+    statusBar()->showMessage(QStringLiteral("Загружено целей из %1: %2")
+                                 .arg(source).arg(goals.size()), 4000);
+}
+
+void MainWindow::exportProjectJson()
+{
+    const QString suggested = ProjectIO::defaultDirectory() + QStringLiteral("/goals-export.json");
+    const QString path = QFileDialog::getSaveFileName(
+        this, QStringLiteral("Экспорт проекта в JSON"), suggested,
+        QStringLiteral("JSON (*.json)"));
+    if (path.isEmpty())
+        return;
+
+    const IoResult result = ProjectIO::exportJson(currentGoals(), path);
+    if (!result.ok) {
+        QMessageBox::warning(this, QStringLiteral("Экспорт JSON"), result.error);
+        return;
+    }
+
+    statusBar()->showMessage(
+        QStringLiteral("JSON: %1 байт, %2 мс").arg(result.bytes).arg(result.milliseconds), 5000);
+}
+
+void MainWindow::importProjectJson()
+{
+    const QString path = QFileDialog::getOpenFileName(
+        this, QStringLiteral("Импорт проекта из JSON"), ProjectIO::defaultDirectory(),
+        QStringLiteral("JSON (*.json);;Все файлы (*)"));
+    if (path.isEmpty())
+        return;
+
+    QList<StoredGoal> goals;
+    const IoResult result = ProjectIO::importJson(path, &goals);
+    if (!result.ok) {
+        QMessageBox::warning(this, QStringLiteral("Импорт JSON"), result.error);
+        return;
+    }
+
+    if (QMessageBox::question(this, QStringLiteral("Импорт JSON"),
+                              QStringLiteral("Заменить текущие цели (%1) данными файла (%2)?")
+                                  .arg(listModel->rowCount()).arg(goals.size()))
+        != QMessageBox::Yes)
+        return;
+
+    replaceProjectData(goals, QStringLiteral("JSON"));
+}
+
+void MainWindow::exportProjectXml()
+{
+    const QString suggested = ProjectIO::defaultDirectory() + QStringLiteral("/goals-export.xml");
+    const QString path = QFileDialog::getSaveFileName(
+        this, QStringLiteral("Экспорт проекта в XML"), suggested,
+        QStringLiteral("XML (*.xml)"));
+    if (path.isEmpty())
+        return;
+
+    const IoResult result = ProjectIO::exportXml(currentGoals(), path);
+    if (!result.ok) {
+        QMessageBox::warning(this, QStringLiteral("Экспорт XML"), result.error);
+        return;
+    }
+
+    statusBar()->showMessage(
+        QStringLiteral("XML: %1 байт, %2 мс").arg(result.bytes).arg(result.milliseconds), 5000);
+}
+
+void MainWindow::importProjectXml()
+{
+    const QString path = QFileDialog::getOpenFileName(
+        this, QStringLiteral("Импорт проекта из XML"), ProjectIO::defaultDirectory(),
+        QStringLiteral("XML (*.xml);;Все файлы (*)"));
+    if (path.isEmpty())
+        return;
+
+    QList<StoredGoal> goals;
+    const IoResult result = ProjectIO::importXml(path, &goals);
+    if (!result.ok) {
+        QMessageBox::warning(this, QStringLiteral("Импорт XML"), result.error);
+        return;
+    }
+
+    if (QMessageBox::question(this, QStringLiteral("Импорт XML"),
+                              QStringLiteral("Заменить текущие цели (%1) данными файла (%2)?")
+                                  .arg(listModel->rowCount()).arg(goals.size()))
+        != QMessageBox::Yes)
+        return;
+
+    replaceProjectData(goals, QStringLiteral("XML"));
+}
+
+void MainWindow::compareFormats()
+{
+    const QList<StoredGoal> goals = currentGoals();
+    if (goals.isEmpty()) {
+        QMessageBox::information(this, QStringLiteral("Сравнение форматов"),
+                                 QStringLiteral("Список целей пуст"));
+        return;
+    }
+
+    const QString directory = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    QDir().mkpath(directory);
+    const QString jsonPath = QDir(directory).filePath(QStringLiteral("compare.json"));
+    const QString xmlPath = QDir(directory).filePath(QStringLiteral("compare.xml"));
+
+    const IoResult jsonWrite = ProjectIO::exportJson(goals, jsonPath);
+    const IoResult xmlWrite = ProjectIO::exportXml(goals, xmlPath);
+    if (!jsonWrite.ok || !xmlWrite.ok) {
+        QMessageBox::warning(this, QStringLiteral("Сравнение форматов"),
+                             jsonWrite.ok ? xmlWrite.error : jsonWrite.error);
+        return;
+    }
+
+    QList<StoredGoal> ignored;
+    const IoResult jsonRead = ProjectIO::importJson(jsonPath, &ignored);
+    const IoResult xmlRead = ProjectIO::importXml(xmlPath, &ignored);
+
+    const double ratio = jsonWrite.bytes > 0
+        ? double(xmlWrite.bytes) / double(jsonWrite.bytes)
+        : 0.0;
+
+    const QString report = QStringLiteral(
+        "Целей: %1\n\n"
+        "JSON: %2 байт, запись %3 мс, чтение %4 мс\n"
+        "XML:  %5 байт, запись %6 мс, чтение %7 мс\n\n"
+        "XML больше JSON в %8 раза.\n\n"
+        "JSON компактнее и ближе к структурам данных, XML подробнее и лучше проверяется схемой.")
+        .arg(goals.size())
+        .arg(jsonWrite.bytes).arg(jsonWrite.milliseconds).arg(jsonRead.milliseconds)
+        .arg(xmlWrite.bytes).arg(xmlWrite.milliseconds).arg(xmlRead.milliseconds)
+        .arg(QString::number(ratio, 'f', 2));
+
+    QMessageBox::information(this, QStringLiteral("Сравнение JSON и XML"), report);
 }
 
 void MainWindow::saveData()

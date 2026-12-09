@@ -1,4 +1,4 @@
-﻿#ifndef MAINWINDOW_H
+#ifndef MAINWINDOW_H
 #define MAINWINDOW_H
 
 #include <QMainWindow>
@@ -7,6 +7,8 @@
 #include <QHostAddress>
 #include <QStandardItemModel>
 #include "../core/itemdelegate.h"
+
+struct StoredGoal;
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
@@ -76,6 +78,12 @@ private slots:
     void onHolidaysReceived(const QJsonObject &payload, bool fromCache);
     void onHolidaysFailed(const QString &message);
 
+    void exportProjectJson();
+    void importProjectJson();
+    void exportProjectXml();
+    void importProjectXml();
+    void compareFormats();
+
 private:
     void addGoal(const QString &title, const QDate &deadline);
     void applyDaysToDeadline(const QString &text);
@@ -88,6 +96,8 @@ private:
     void setupSyncDock();
     void setupHolidayDock();
     void displayHolidays(const QJsonObject &payload, bool fromCache);
+    QList<StoredGoal> currentGoals() const;
+    void replaceProjectData(const QList<StoredGoal> &goals, const QString &source);
 
     Ui::MainWindow *ui;
     QTimer *autoSaveTimer;
