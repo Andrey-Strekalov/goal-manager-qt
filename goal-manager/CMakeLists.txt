@@ -45,6 +45,8 @@ qt_add_executable(goal-manager
     src/core/udpsync.cpp
     src/core/holidayclient.h
     src/core/holidayclient.cpp
+    src/core/projectio.h
+    src/core/projectio.cpp
     src/ui/filemanagerwidget.h
     src/ui/filemanagerwidget.cpp
 )

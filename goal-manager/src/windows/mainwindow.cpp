@@ -1,4 +1,4 @@
-#include "mainwindow.h"
+﻿#include "mainwindow.h"
 #include "ui_mainwindow.h"
 #include "../ui/goaltimelinewidget.h"
 #include "../ui/busyoverlay.h"
@@ -11,6 +11,7 @@
 #include "../core/goaldatabase.h"
 #include "../core/udpsync.h"
 #include "../core/holidayclient.h"
+#include "../core/projectio.h"
 #include "../ui/filemanagerwidget.h"
 #include <QCloseEvent>
 #include <QDebug>
@@ -38,6 +39,7 @@
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QSqlError>
+#include <QStandardPaths>
 #include <QSqlTableModel>
 #include <QShowEvent>
 #include <QSpinBox>
@@ -237,6 +239,11 @@ MainWindow::MainWindow(QWidget *parent)
     connect(importAction, &QAction::triggered, this, &MainWindow::importGoals);
     QAction *cancelImportAction = fileMenu->addAction("Отменить импорт");
     connect(cancelImportAction, &QAction::triggered, this, &MainWindow::cancelImport);
+    fileMenu->addSeparator();
+
+    QAction *exportJsonAction = fileMenu->addAction("Экспорт проекта в JSON…");
+    connect(exportJsonAction, &QAction::triggered, this, &MainWindow::exportProjectJson);
+
     fileMenu->addSeparator();
     QAction *exitAction = fileMenu->addAction("Выход");
     connect(exitAction, &QAction::triggered, this, [this]() {
@@ -1007,6 +1014,38 @@ void MainWindow::onHolidaysFailed(const QString &message)
     m_holidaySource->setText(QStringLiteral("Ошибка: %1").arg(message));
     statusBar()->showMessage(message, 5000);
     QMessageBox::warning(this, QStringLiteral("Праздники"), message);
+}
+
+QList<StoredGoal> MainWindow::currentGoals() const
+{
+    QList<StoredGoal> goals;
+    for (int row = 0; row < listModel->rowCount(); ++row) {
+        const QModelIndex index = listModel->index(row, 0);
+        StoredGoal goal;
+        goal.title = index.data(Qt::DisplayRole).toString();
+        goal.deadline = index.data(GoalTimelineWidget::DeadlineRole).toDate();
+        goals.append(goal);
+    }
+    return goals;
+}
+
+void MainWindow::exportProjectJson()
+{
+    const QString suggested = ProjectIO::defaultDirectory() + QStringLiteral("/goals-export.json");
+    const QString path = QFileDialog::getSaveFileName(
+        this, QStringLiteral("Экспорт проекта в JSON"), suggested,
+        QStringLiteral("JSON (*.json)"));
+    if (path.isEmpty())
+        return;
+
+    const IoResult result = ProjectIO::exportJson(currentGoals(), path);
+    if (!result.ok) {
+        QMessageBox::warning(this, QStringLiteral("Экспорт JSON"), result.error);
+        return;
+    }
+
+    statusBar()->showMessage(
+        QStringLiteral("JSON: %1 байт, %2 мс").arg(result.bytes).arg(result.milliseconds), 5000);
 }
 
 void MainWindow::saveData()
