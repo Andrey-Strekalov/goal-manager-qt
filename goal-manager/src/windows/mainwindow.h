@@ -79,6 +79,7 @@ private slots:
     void onHolidaysFailed(const QString &message);
 
     void exportProjectJson();
+    void importProjectJson();
 
 private:
     void addGoal(const QString &title, const QDate &deadline);
@@ -93,6 +94,7 @@ private:
     void setupHolidayDock();
     void displayHolidays(const QJsonObject &payload, bool fromCache);
     QList<StoredGoal> currentGoals() const;
+    void replaceProjectData(const QList<StoredGoal> &goals, const QString &source);
 
     Ui::MainWindow *ui;
     QTimer *autoSaveTimer;

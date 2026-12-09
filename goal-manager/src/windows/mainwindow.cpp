@@ -243,6 +243,8 @@ MainWindow::MainWindow(QWidget *parent)
 
     QAction *exportJsonAction = fileMenu->addAction("Экспорт проекта в JSON…");
     connect(exportJsonAction, &QAction::triggered, this, &MainWindow::exportProjectJson);
+    QAction *importJsonAction = fileMenu->addAction("Импорт проекта из JSON…");
+    connect(importJsonAction, &QAction::triggered, this, &MainWindow::importProjectJson);
 
     fileMenu->addSeparator();
     QAction *exitAction = fileMenu->addAction("Выход");
@@ -1029,6 +1031,22 @@ QList<StoredGoal> MainWindow::currentGoals() const
     return goals;
 }
 
+void MainWindow::replaceProjectData(const QList<StoredGoal> &goals, const QString &source)
+{
+    if (!m_db)
+        return;
+
+    QString problem;
+    if (!m_db->replaceAll(goals, &problem)) {
+        QMessageBox::warning(this, QStringLiteral("Импорт"), problem);
+        return;
+    }
+
+    reloadGoalsFromDatabase();
+    statusBar()->showMessage(QStringLiteral("Загружено целей из %1: %2")
+                                 .arg(source).arg(goals.size()), 4000);
+}
+
 void MainWindow::exportProjectJson()
 {
     const QString suggested = ProjectIO::defaultDirectory() + QStringLiteral("/goals-export.json");
@@ -1046,6 +1064,30 @@ void MainWindow::exportProjectJson()
 
     statusBar()->showMessage(
         QStringLiteral("JSON: %1 байт, %2 мс").arg(result.bytes).arg(result.milliseconds), 5000);
+}
+
+void MainWindow::importProjectJson()
+{
+    const QString path = QFileDialog::getOpenFileName(
+        this, QStringLiteral("Импорт проекта из JSON"), ProjectIO::defaultDirectory(),
+        QStringLiteral("JSON (*.json);;Все файлы (*)"));
+    if (path.isEmpty())
+        return;
+
+    QList<StoredGoal> goals;
+    const IoResult result = ProjectIO::importJson(path, &goals);
+    if (!result.ok) {
+        QMessageBox::warning(this, QStringLiteral("Импорт JSON"), result.error);
+        return;
+    }
+
+    if (QMessageBox::question(this, QStringLiteral("Импорт JSON"),
+                              QStringLiteral("Заменить текущие цели (%1) данными файла (%2)?")
+                                  .arg(listModel->rowCount()).arg(goals.size()))
+        != QMessageBox::Yes)
+        return;
+
+    replaceProjectData(goals, QStringLiteral("JSON"));
 }
 
 void MainWindow::saveData()

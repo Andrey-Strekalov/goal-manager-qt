@@ -35,3 +35,26 @@ IoResult ProjectIO::exportJson(const QList<StoredGoal> &goals, const QString &pa
     result.ok = true;
     return result;
 }
+
+IoResult ProjectIO::importJson(const QString &path, QList<StoredGoal> *goals)
+{
+    IoResult result;
+    QElapsedTimer timer;
+    timer.start();
+
+    if (!QFileInfo::exists(path)) {
+        result.error = QStringLiteral("Файл не найден: %1").arg(path);
+        return result;
+    }
+
+    QString problem;
+    if (!GoalStorage::load(path, goals, &problem)) {
+        result.error = problem;
+        return result;
+    }
+
+    result.milliseconds = timer.elapsed();
+    result.bytes = QFileInfo(path).size();
+    result.ok = true;
+    return result;
+}
