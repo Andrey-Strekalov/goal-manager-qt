@@ -1,4 +1,4 @@
-#include "mainwindow.h"
+﻿#include "mainwindow.h"
 #include "ui_mainwindow.h"
 #include "../ui/goaltimelinewidget.h"
 #include "../ui/busyoverlay.h"
@@ -94,6 +94,27 @@ MainWindow::MainWindow(QWidget *parent)
         m_goalsModel->setHeaderData(2, Qt::Horizontal, QStringLiteral("Дедлайн"));
         m_goalsModel->select();
 
+        // База — единственный источник истины. При первом запуске переносим
+        // сохранённый JSON, а если его нет — создаём демонстрационный набор.
+        if (m_db->goalCount() == 0) {
+            QList<StoredGoal> initial;
+            QString problem;
+            if (GoalStorage::load(GoalStorage::defaultFilePath(), &initial, &problem)
+                && !initial.isEmpty()) {
+                m_db->replaceAll(initial, &problem);
+                qInfo() << "[DB] перенос из JSON, целей:" << initial.size();
+            } else {
+                initial = {
+                    { QStringLiteral("Изучить Qt"), QDate::currentDate().addDays(7) },
+                    { QStringLiteral("Сделать сквозной проект"),
+                      QDate::currentDate().addDays(14) },
+                    { QStringLiteral("Сдать экзамен"), QDate::currentDate().addDays(21) }
+                };
+                m_db->replaceAll(initial, &problem);
+                qInfo() << "[DB] создан демонстрационный набор";
+            }
+        }
+
         auto *dbDock = new QDockWidget(QStringLiteral("База данных"), this);
         dbDock->setObjectName(QStringLiteral("dbDock"));
         auto *panel = new QWidget(dbDock);
@@ -120,7 +141,7 @@ MainWindow::MainWindow(QWidget *parent)
         auto *addRow = new QPushButton(QStringLiteral("Добавить строку"), panel);
         auto *removeRows = new QPushButton(QStringLiteral("Удалить выбранные"), panel);
         auto *submit = new QPushButton(QStringLiteral("Сохранить правки"), panel);
-        auto *import = new QPushButton(QStringLiteral("Импорт списка в базу"), panel);
+        auto *import = new QPushButton(QStringLiteral("Импорт из JSON"), panel);
         actions->addWidget(addRow);
         actions->addWidget(removeRows);
         actions->addWidget(submit);
@@ -136,8 +157,9 @@ MainWindow::MainWindow(QWidget *parent)
         connect(addRow, &QPushButton::clicked, this, &MainWindow::addDatabaseRow);
         connect(removeRows, &QPushButton::clicked, this, &MainWindow::removeDatabaseRows);
         connect(submit, &QPushButton::clicked, this, &MainWindow::submitDatabaseChanges);
-        connect(import, &QPushButton::clicked, this, &MainWindow::importListToDatabase);
+        connect(import, &QPushButton::clicked, this, &MainWindow::importDatabaseFromJson);
 
+        reloadGoalsFromDatabase();
         qInfo() << "[DB] панель готова, записей в базе:" << m_db->goalCount();
     }
 
@@ -190,9 +212,7 @@ MainWindow::MainWindow(QWidget *parent)
     findShortcut->setContext(Qt::ApplicationShortcut);
     connect(findShortcut, &QShortcut::activated, this, &MainWindow::findGoal);
 
-    addGoal("Изучить Qt", QDate::currentDate().addDays(7));
-    addGoal("Сделать сквозной проект", QDate::currentDate().addDays(14));
-    addGoal("Сдать экзамен", QDate::currentDate().addDays(21));
+    // Наполнение списка выполняется из базы: см. блок подключения ниже.
 
     // Выделение в списке подсвечивает цель на таймлайне и наоборот.
     connect(ui->listViewGoals->selectionModel(), &QItemSelectionModel::currentRowChanged,
@@ -238,8 +258,14 @@ MainWindow::MainWindow(QWidget *parent)
             QMessageBox::information(this, "Внимание", "Выберите цель для удаления.");
             return;
         }
-        listModel->removeRow(currentIndex.row());
-        qDebug() << "[LOG] Удалена цель";
+        const QString title = currentIndex.data(Qt::DisplayRole).toString();
+        QString problem;
+        if (m_db && !m_db->removeGoal(title, &problem)) {
+            QMessageBox::warning(this, "База данных", problem);
+            return;
+        }
+        reloadGoalsFromDatabase();
+        qDebug() << "[LOG] Удалена цель:" << title;
     });
 
     connect(ui->btnClear, &QPushButton::clicked, this, [this]() {
@@ -249,13 +275,17 @@ MainWindow::MainWindow(QWidget *parent)
         reply = QMessageBox::question(this, "Подтверждение", "Вы уверены, что хотите очистить весь список?",
                                       QMessageBox::Yes | QMessageBox::No);
         if (reply == QMessageBox::Yes) {
-            listModel->removeRows(0, listModel->rowCount());
+            QString problem;
+            if (m_db && !m_db->clearGoals(&problem)) {
+                QMessageBox::warning(this, "База данных", problem);
+                return;
+            }
+            reloadGoalsFromDatabase();
             qDebug() << "[LOG] Список очищен полностью";
         }
     });
 
     statusBar()->showMessage("Готов к работе");
-    loadGoals();
 }
 
 MainWindow::~MainWindow()
@@ -266,9 +296,61 @@ MainWindow::~MainWindow()
 
 void MainWindow::addGoal(const QString &title, const QDate &deadline)
 {
-    auto *item = new QStandardItem(title);
-    item->setData(deadline, GoalTimelineWidget::DeadlineRole);
-    listModel->appendRow(item);
+    if (!m_db) {
+        // До инициализации базы цели некуда писать.
+        return;
+    }
+
+    StoredGoal goal;
+    goal.title = title;
+    goal.deadline = deadline;
+
+    QString problem;
+    if (!m_db->insertGoal(goal, &problem)) {
+        QMessageBox::warning(this, QStringLiteral("База данных"), problem);
+        return;
+    }
+    reloadGoalsFromDatabase();
+}
+
+void MainWindow::reloadGoalsFromDatabase()
+{
+    if (!m_db || !m_goalsModel)
+        return;
+
+    QString problem;
+    const QList<StoredGoal> goals = m_db->allGoals(&problem);
+    if (!problem.isEmpty()) {
+        QMessageBox::warning(this, QStringLiteral("База данных"), problem);
+        return;
+    }
+
+    listModel->removeRows(0, listModel->rowCount());
+    for (const StoredGoal &goal : goals) {
+        auto *item = new QStandardItem(goal.title);
+        item->setData(goal.deadline, GoalTimelineWidget::DeadlineRole);
+        listModel->appendRow(item);
+    }
+
+    // Панель таблицы показывает то же содержимое.
+    if (m_dbSearch && !m_dbSearch->text().trimmed().isEmpty())
+        m_goalsModel->select();
+}
+
+void MainWindow::exportGoalsToJson()
+{
+    QList<StoredGoal> goals;
+    for (int row = 0; row < listModel->rowCount(); ++row) {
+        const QModelIndex index = listModel->index(row, 0);
+        StoredGoal goal;
+        goal.title = index.data(Qt::DisplayRole).toString();
+        goal.deadline = index.data(GoalTimelineWidget::DeadlineRole).toDate();
+        goals.append(goal);
+    }
+
+    QString problem;
+    if (!GoalStorage::save(goals, GoalStorage::defaultFilePath(), &problem))
+        qWarning() << "Экспорт JSON не выполнен:" << problem;
 }
 
 void MainWindow::applyDaysToDeadline(const QString &text)
@@ -295,47 +377,24 @@ void MainWindow::saveGoals()
         goals.append(goal);
     }
 
+    // База — основное хранилище: синхронизируем её со списком целиком.
     QString problem;
-    if (!GoalStorage::save(goals, GoalStorage::defaultFilePath(), &problem)) {
+    if (m_db && !m_db->replaceAll(goals, &problem)) {
         busyOverlay->hideBusy();
         statusBar()->showMessage(problem, 5000);
         QMessageBox::warning(this, QStringLiteral("Сохранение"), problem);
         return;
     }
 
+    // JSON остаётся файлом обмена: экспорт для внешних инструментов.
+    exportGoalsToJson();
+
     finishSaving(QStringLiteral("Сохранено целей: %1").arg(goals.size()));
 }
 
 void MainWindow::saveGoalsToFile()
 {
-    QList<StoredGoal> goals;
-    for (int row = 0; row < listModel->rowCount(); ++row) {
-        const QModelIndex index = listModel->index(row, 0);
-        StoredGoal goal;
-        goal.title = index.data(Qt::DisplayRole).toString();
-        goal.deadline = index.data(GoalTimelineWidget::DeadlineRole).toDate();
-        goals.append(goal);
-    }
-
-    QString problem;
-    if (!GoalStorage::save(goals, GoalStorage::defaultFilePath(), &problem))
-        qWarning() << "Автосохранение не выполнено:" << problem;
-}
-
-void MainWindow::loadGoals()
-{
-    QList<StoredGoal> goals;
-    QString problem;
-    if (!GoalStorage::load(GoalStorage::defaultFilePath(), &goals, &problem)) {
-        qInfo() << "Файл данных не загружен:" << problem;
-        return;
-    }
-
-    for (const StoredGoal &goal : goals)
-        addGoal(goal.title, goal.deadline);
-
-    statusBar()->showMessage(QStringLiteral("Загружено целей из файла: %1").arg(goals.size()), 3000);
-    qInfo() << "Загружено целей:" << goals.size() << "из" << GoalStorage::defaultFilePath();
+    exportGoalsToJson();
 }
 
 void MainWindow::finishSaving(const QString &message)
@@ -481,10 +540,22 @@ void MainWindow::onImportFinished(int accepted, int skipped)
 {
     m_progressBar->hide();
 
-    if (m_importer) {
-        const QList<ImportedGoal> goals = m_importer->results();
-        for (const ImportedGoal &goal : goals)
-            addGoal(goal.title, goal.deadline);
+    if (m_importer && m_db) {
+        const QList<ImportedGoal> imported = m_importer->results();
+        QList<StoredGoal> goals;
+        for (const ImportedGoal &goal : imported) {
+            StoredGoal item;
+            item.title = goal.title;
+            item.deadline = goal.deadline;
+            goals.append(item);
+        }
+
+        // Пакет уходит в базу одной транзакцией, затем список перечитывается.
+        QString problem;
+        if (!goals.isEmpty() && !m_db->bulkInsert(goals, &problem))
+            QMessageBox::warning(this, QStringLiteral("Импорт целей"), problem);
+        else
+            reloadGoalsFromDatabase();
     }
 
     const QString message = QStringLiteral("Импорт завершён: добавлено %1, пропущено %2")
@@ -598,40 +669,45 @@ void MainWindow::submitDatabaseChanges()
     statusBar()->showMessage(QStringLiteral("Правки записаны в базу"), 3000);
 }
 
-void MainWindow::importListToDatabase()
+void MainWindow::importDatabaseFromJson()
 {
-    if (!m_db || !m_goalsModel)
+    if (!m_db)
         return;
-    if (listModel->rowCount() == 0) {
-        QMessageBox::information(this, QStringLiteral("База данных"),
-                                 QStringLiteral("Список целей пуст"));
-        return;
-    }
-    if (QMessageBox::question(this, QStringLiteral("Импорт в базу"),
-                              QStringLiteral("Перенести цели списка в базу одной транзакцией?"))
-        != QMessageBox::Yes)
+
+    const QString path = QFileDialog::getOpenFileName(
+        this, QStringLiteral("Импорт целей из JSON"),
+        GoalStorage::defaultFilePath(),
+        QStringLiteral("JSON (*.json);;Все файлы (*)"));
+    if (path.isEmpty())
         return;
 
     QList<StoredGoal> goals;
-    for (int row = 0; row < listModel->rowCount(); ++row) {
-        const QModelIndex index = listModel->index(row, 0);
-        StoredGoal goal;
-        goal.title = index.data(Qt::DisplayRole).toString();
-        goal.deadline = index.data(GoalTimelineWidget::DeadlineRole).toDate();
-        goals.append(goal);
-    }
-
     QString problem;
-    if (!m_db->bulkInsert(goals, &problem)) {
-        QMessageBox::warning(this, QStringLiteral("Импорт в базу"), problem);
+    if (!GoalStorage::load(path, &goals, &problem)) {
+        QMessageBox::warning(this, QStringLiteral("Импорт из JSON"), problem);
+        return;
+    }
+    if (goals.isEmpty()) {
+        QMessageBox::information(this, QStringLiteral("Импорт из JSON"),
+                                 QStringLiteral("В файле нет целей"));
         return;
     }
 
-    m_goalsModel->select();
-    statusBar()->showMessage(QStringLiteral("В базу добавлено целей: %1").arg(goals.size()), 4000);
-    qInfo() << "[DB] пакет записан, всего записей:" << m_db->goalCount();
-}
+    if (QMessageBox::question(this, QStringLiteral("Импорт из JSON"),
+                              QStringLiteral("Заменить содержимое базы (%1) данными файла?")
+                                  .arg(goals.size()))
+        != QMessageBox::Yes)
+        return;
 
+    if (!m_db->replaceAll(goals, &problem)) {
+        QMessageBox::warning(this, QStringLiteral("Импорт из JSON"), problem);
+        return;
+    }
+
+    reloadGoalsFromDatabase();
+    statusBar()->showMessage(QStringLiteral("Загружено из JSON: %1")
+                                 .arg(goals.size()), 4000);
+}
 void MainWindow::saveData()
 {
     QString currentTime = QTime::currentTime().toString("hh:mm:ss");

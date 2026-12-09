@@ -57,13 +57,14 @@ private slots:
     void addDatabaseRow();
     void removeDatabaseRows();
     void submitDatabaseChanges();
-    void importListToDatabase();
+    void importDatabaseFromJson();
 
 private:
     void addGoal(const QString &title, const QDate &deadline);
     void applyDaysToDeadline(const QString &text);
     void finishSaving(const QString &message);
-    void loadGoals();
+    void reloadGoalsFromDatabase();
+    void exportGoalsToJson();
     void saveGoalsToFile();
     void ensureImportThread();
     void shutdownImportThread();
