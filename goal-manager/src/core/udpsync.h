@@ -8,19 +8,23 @@ class QUdpSocket;
 class QTimer;
 
 // Сетевой слой синхронизации: обнаружение соседей и обмен сообщениями по UDP.
+// Обнаружение идёт через общий порт, сообщения — на личный порт экземпляра.
 class UdpSync : public QObject
 {
     Q_OBJECT
 
 public:
+    static constexpr quint16 kDiscoveryPort = 45470;
+
     explicit UdpSync(QObject *parent = nullptr);
     ~UdpSync() override;
 
-    bool start(const QString &name, quint16 port, QString *error);
+    bool start(const QString &name, quint16 chatPort, QString *error);
     void stop();
     bool isRunning() const;
     quint16 port() const { return m_port; }
     QString name() const { return m_name; }
+    QString instanceId() const { return m_id; }
 
     void announce();
     bool sendMessage(const QHostAddress &address, quint16 port, const QString &text,
@@ -33,15 +37,20 @@ signals:
     void errorOccurred(const QString &message);
 
 private slots:
-    void readPending();
+    void readChatSocket();
+    void readDiscoverySocket();
     void periodicAnnounce();
 
 private:
-    void handlePacket(const QByteArray &datagram, const QHostAddress &sender);
-    void sendPacket(const QByteArray &datagram, const QHostAddress &address, quint16 port);
+    void readSocket(QUdpSocket *socket);
+    void handlePacket(const QByteArray &datagram, const QHostAddress &sender, bool fromDiscovery);
+    void sendPacket(QUdpSocket *socket, const QByteArray &datagram,
+                    const QHostAddress &address, quint16 port);
 
-    QUdpSocket *m_socket = nullptr;
+    QUdpSocket *m_chatSocket = nullptr;        // личный порт экземпляра
+    QUdpSocket *m_discoverySocket = nullptr;   // общий порт обнаружения
     QTimer *m_announceTimer = nullptr;
     QString m_name;
+    QString m_id;                              // отсев собственных пакетов
     quint16 m_port = 0;
 };
