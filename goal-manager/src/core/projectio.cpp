@@ -1,10 +1,13 @@
-﻿#include "projectio.h"
+#include "projectio.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QStandardPaths>
+#include <QXmlStreamReader>
+#include <QXmlStreamWriter>
 
 namespace {
 constexpr int kFormatVersion = 1;
@@ -53,6 +56,111 @@ IoResult ProjectIO::importJson(const QString &path, QList<StoredGoal> *goals)
         return result;
     }
 
+    result.milliseconds = timer.elapsed();
+    result.bytes = QFileInfo(path).size();
+    result.ok = true;
+    return result;
+}
+
+IoResult ProjectIO::exportXml(const QList<StoredGoal> &goals, const QString &path)
+{
+    IoResult result;
+    QElapsedTimer timer;
+    timer.start();
+
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        result.error = QStringLiteral("Не удалось открыть файл для записи: %1")
+                           .arg(file.errorString());
+        return result;
+    }
+
+    // Потоковая запись: узлы выводятся по одному, без построения дерева в памяти.
+    QXmlStreamWriter writer(&file);
+    writer.setAutoFormatting(true);
+    writer.writeStartDocument();
+    writer.writeStartElement(QStringLiteral("project"));
+    writer.writeAttribute(QStringLiteral("version"), QString::number(kFormatVersion));
+    writer.writeAttribute(QStringLiteral("savedAt"),
+                          QDateTime::currentDateTime().toString(Qt::ISODate));
+    writer.writeStartElement(QStringLiteral("goals"));
+    for (const StoredGoal &goal : goals) {
+        writer.writeStartElement(QStringLiteral("goal"));
+        writer.writeTextElement(QStringLiteral("title"), goal.title);
+        writer.writeTextElement(QStringLiteral("deadline"), goal.deadline.toString(Qt::ISODate));
+        writer.writeEndElement();
+    }
+    writer.writeEndElement();
+    writer.writeEndElement();
+    writer.writeEndDocument();
+
+    file.close();
+    if (file.error() != QFileDevice::NoError) {
+        result.error = QStringLiteral("Запись не завершена: %1").arg(file.errorString());
+        return result;
+    }
+
+    result.milliseconds = timer.elapsed();
+    result.bytes = QFileInfo(path).size();
+    result.ok = true;
+    return result;
+}
+
+IoResult ProjectIO::importXml(const QString &path, QList<StoredGoal> *goals)
+{
+    IoResult result;
+    QElapsedTimer timer;
+    timer.start();
+
+    QFile file(path);
+    if (!file.exists()) {
+        result.error = QStringLiteral("Файл не найден: %1").arg(path);
+        return result;
+    }
+    if (!file.open(QIODevice::ReadOnly)) {
+        result.error = QStringLiteral("Не удалось открыть файл: %1").arg(file.errorString());
+        return result;
+    }
+
+    QList<StoredGoal> loaded;
+    QXmlStreamReader reader(&file);
+    StoredGoal current;
+    bool insideGoal = false;
+
+    // Один проход: цель добавляется, когда прочитаны оба поля.
+    while (!reader.atEnd()) {
+        reader.readNext();
+        if (reader.isEndElement() && reader.name() == QLatin1String("goal")) {
+            if (!current.title.isEmpty() && current.deadline.isValid())
+                loaded.append(current);
+            insideGoal = false;
+            continue;
+        }
+        if (!reader.isStartElement())
+            continue;
+
+        const QString name = reader.name().toString();
+        if (name == QLatin1String("goal")) {
+            current = StoredGoal();
+            insideGoal = true;
+        } else if (insideGoal && name == QLatin1String("title")) {
+            current.title = reader.readElementText().trimmed();
+        } else if (insideGoal && name == QLatin1String("deadline")) {
+            current.deadline = QDate::fromString(reader.readElementText(), Qt::ISODate);
+        }
+    }
+
+    if (reader.hasError()) {
+        result.error = QStringLiteral("XML повреждён: %1").arg(reader.errorString());
+        return result;
+    }
+    if (loaded.isEmpty()) {
+        result.error = QStringLiteral("В файле нет ни одной цели");
+        return result;
+    }
+
+    if (goals)
+        *goals = loaded;
     result.milliseconds = timer.elapsed();
     result.bytes = QFileInfo(path).size();
     result.ok = true;

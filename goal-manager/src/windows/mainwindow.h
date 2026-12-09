@@ -80,6 +80,9 @@ private slots:
 
     void exportProjectJson();
     void importProjectJson();
+    void exportProjectXml();
+    void importProjectXml();
+    void compareFormats();
 
 private:
     void addGoal(const QString &title, const QDate &deadline);

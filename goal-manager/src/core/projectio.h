@@ -21,5 +21,8 @@ public:
     static IoResult exportJson(const QList<StoredGoal> &goals, const QString &path);
     static IoResult importJson(const QString &path, QList<StoredGoal> *goals);
 
+    static IoResult exportXml(const QList<StoredGoal> &goals, const QString &path);
+    static IoResult importXml(const QString &path, QList<StoredGoal> *goals);
+
     static QString defaultDirectory();
 };
