@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <QDateTime>
 #include <QJsonObject>
@@ -18,6 +18,9 @@ public:
     explicit HolidayClient(QObject *parent = nullptr);
 
     void requestHolidays();
+    bool loadCached(QJsonObject *payload, QDateTime *savedAt, QString *error);
+
+    static QString cachePath();
 
 signals:
     void dataReceived(const QJsonObject &payload, bool fromCache);
@@ -28,6 +31,9 @@ private slots:
     void onFinished(QNetworkReply *reply);
 
 private:
+    void saveCache(const QByteArray &body);
+    static QByteArray readCacheFile();
+
     QNetworkAccessManager *m_manager = nullptr;
     QPointer<QNetworkReply> m_pending;
 };

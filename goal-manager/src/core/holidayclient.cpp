@@ -1,12 +1,15 @@
 ﻿#include "holidayclient.h"
 
 #include <QDebug>
+#include <QDir>
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonValue>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QStandardPaths>
 #include <QUrl>
 
 namespace {
@@ -74,6 +77,21 @@ HolidayClient::HolidayClient(QObject *parent)
     connect(m_manager, &QNetworkAccessManager::finished, this, &HolidayClient::onFinished);
 }
 
+QString HolidayClient::cachePath()
+{
+    const QString directory = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    QDir().mkpath(directory);
+    return QDir(directory).filePath(QStringLiteral("holidays-cache.json"));
+}
+
+QByteArray HolidayClient::readCacheFile()
+{
+    QFile file(cachePath());
+    if (!file.exists() || !file.open(QIODevice::ReadOnly))
+        return {};
+    return file.readAll();
+}
+
 void HolidayClient::requestHolidays()
 {
     if (m_pending) {
@@ -127,7 +145,49 @@ void HolidayClient::onFinished(QNetworkReply *reply)
         return;
     }
 
+    saveCache(body);
     emit logLine(QStringLiteral("[HTTP] получено праздников: %1")
                      .arg(payload.value(QStringLiteral("items")).toArray().size()));
     emit dataReceived(payload, false);
+}
+
+void HolidayClient::saveCache(const QByteArray &body)
+{
+    QFile file(cachePath());
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        emit logLine(QStringLiteral("[CACHE] не удалось сохранить: %1").arg(file.errorString()));
+        return;
+    }
+    file.write(body);
+    file.close();
+    emit logLine(QStringLiteral("[CACHE] ответ сохранён: %1 байт").arg(body.size()));
+}
+
+bool HolidayClient::loadCached(QJsonObject *payload, QDateTime *savedAt, QString *error)
+{
+    const QByteArray body = readCacheFile();
+    if (body.isEmpty()) {
+        if (error)
+            *error = QStringLiteral("Сохранённых данных о праздниках нет");
+        return false;
+    }
+
+    QString problem;
+    const QJsonObject parsed = parseHolidays(body, &problem);
+    if (parsed.isEmpty()) {
+        if (error)
+            *error = QStringLiteral("Кэш повреждён: %1").arg(problem);
+        return false;
+    }
+
+    QFile file(cachePath());
+    if (file.open(QIODevice::ReadOnly)) {
+        if (savedAt)
+            *savedAt = file.fileTime(QFileDevice::FileModificationTime);
+    }
+
+    if (payload)
+        *payload = parsed;
+    emit logLine(QStringLiteral("[CACHE] прочитаны сохранённые праздники"));
+    return true;
 }
