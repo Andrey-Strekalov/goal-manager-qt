@@ -1,4 +1,4 @@
-#include "goaldatabase.h"
+﻿#include "goaldatabase.h"
 
 #include <QDebug>
 #include <QDir>
@@ -106,6 +106,7 @@ int GoalDatabase::goalCount() const
 
 bool GoalDatabase::insertGoal(const StoredGoal &goal, QString *error)
 {
+    Q_ASSERT(connection().isValid());
     QSqlQuery query(connection());
     // Название уникально: повторная вставка не должна ломать запуск.
     if (!query.prepare(QStringLiteral(
@@ -176,6 +177,7 @@ QList<StoredGoal> GoalDatabase::allGoals(QString *error) const
 bool GoalDatabase::replaceAll(const QList<StoredGoal> &goals, QString *error)
 {
     QSqlDatabase db = connection();
+    Q_ASSERT(db.isValid());
     if (!db.isOpen()) {
         if (error)
             *error = QStringLiteral("База не открыта");
@@ -227,6 +229,7 @@ bool GoalDatabase::replaceAll(const QList<StoredGoal> &goals, QString *error)
 bool GoalDatabase::bulkInsert(const QList<StoredGoal> &goals, QString *error)
 {
     QSqlDatabase db = connection();
+    Q_ASSERT(db.isValid());
     if (!db.isOpen()) {
         if (error)
             *error = QStringLiteral("База не открыта");

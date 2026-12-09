@@ -331,6 +331,15 @@ MainWindow::~MainWindow()
 
 void MainWindow::addGoal(const QString &title, const QDate &deadline)
 {
+    Q_ASSERT(listModel != nullptr);
+    Q_ASSERT(m_db != nullptr);
+
+    // Инвариант данных: пустое имя или неверная дата ломают список и таймлайн.
+    if (title.trimmed().isEmpty() || !deadline.isValid()) {
+        qWarning() << "[GOAL] пропущена некорректная цель:" << title << deadline;
+        return;
+    }
+
     if (!m_db) {
         // До инициализации базы цели некуда писать.
         return;
@@ -350,8 +359,18 @@ void MainWindow::addGoal(const QString &title, const QDate &deadline)
 
 void MainWindow::reloadGoalsFromDatabase()
 {
+    Q_ASSERT(listModel != nullptr);
+    Q_ASSERT(m_goalsModel != nullptr);
+
     if (!m_db || !m_goalsModel)
         return;
+
+    // Не теряем правки, которые пользователь внёс в таблицу и не сохранил.
+    if (m_goalsModel->isDirty() && !m_goalsModel->submitAll()) {
+        qWarning() << "[DB] не удалось записать правки перед перечитыванием:"
+                   << m_goalsModel->lastError().text();
+        m_goalsModel->revertAll();
+    }
 
     QString problem;
     const QList<StoredGoal> goals = m_db->allGoals(&problem);
@@ -648,8 +667,12 @@ void MainWindow::filterDatabase(const QString &text)
     QString filter;
     if (!trimmed.isEmpty()) {
         QString safe = trimmed;
+        // Символы шаблона LIKE экранируются, иначе «%» вернёт все строки.
+        safe.replace(QLatin1Char('\\'), QLatin1String("\\\\"));
+        safe.replace(QLatin1Char('%'), QLatin1String("\\%"));
+        safe.replace(QLatin1Char('_'), QLatin1String("\\_"));
         safe.replace(QLatin1Char('\''), QLatin1String("''"));
-        filter = QStringLiteral("title LIKE '%1%'").arg(safe);
+        filter = QStringLiteral("title LIKE '%1%' ESCAPE '\\'").arg(safe);
     }
 
     m_goalsModel->setFilter(filter);
