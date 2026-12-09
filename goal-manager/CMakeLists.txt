@@ -1,7 +1,7 @@
-cmake_minimum_required(VERSION 3.19)
+﻿cmake_minimum_required(VERSION 3.19)
 project(goal-manager LANGUAGES CXX)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Widgets Sql)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Widgets Sql Network)
 
 qt_standard_project_setup()
 
@@ -54,6 +54,7 @@ target_link_libraries(goal-manager
         Qt::Core
         Qt::Widgets
         Qt::Sql
+        Qt::Network
 )
 
 install(TARGETS goal-manager

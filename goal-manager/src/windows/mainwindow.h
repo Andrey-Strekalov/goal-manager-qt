@@ -1,9 +1,10 @@
-#ifndef MAINWINDOW_H
+﻿#ifndef MAINWINDOW_H
 #define MAINWINDOW_H
 
 #include <QMainWindow>
 #include <QTimer>
 #include <QDate>
+#include <QHostAddress>
 #include <QStandardItemModel>
 #include "../core/itemdelegate.h"
 
@@ -18,10 +19,14 @@ class BusyOverlay;
 class ToastNotification;
 class GoalImporter;
 class GoalDatabase;
+class UdpSync;
 class QProgressBar;
 class QThread;
 class QSqlTableModel;
 class QLineEdit;
+class QListWidget;
+class QSpinBox;
+class QPlainTextEdit;
 
 class MainWindow : public QMainWindow
 {
@@ -59,6 +64,12 @@ private slots:
     void submitDatabaseChanges();
     void importDatabaseFromJson();
 
+    void startSync();
+    void stopSync();
+    void sendSyncMessage();
+    void onSyncMessage(const QString &from, const QString &text);
+    void onPeerDiscovered(const QHostAddress &address, quint16 port, const QString &name);
+
 private:
     void addGoal(const QString &title, const QDate &deadline);
     void applyDaysToDeadline(const QString &text);
@@ -68,6 +79,7 @@ private:
     void saveGoalsToFile();
     void ensureImportThread();
     void shutdownImportThread();
+    void setupSyncDock();
 
     Ui::MainWindow *ui;
     QTimer *autoSaveTimer;
@@ -87,6 +99,16 @@ private:
     QSqlTableModel *m_goalsModel = nullptr;
     QLineEdit *m_dbSearch = nullptr;
     class QTableView *m_dbView = nullptr;
+
+    UdpSync *m_sync = nullptr;
+    QLineEdit *m_syncName = nullptr;
+    QSpinBox *m_syncPort = nullptr;
+    QLineEdit *m_syncTarget = nullptr;
+    QSpinBox *m_syncTargetPort = nullptr;
+    QLineEdit *m_syncMessage = nullptr;
+    QListWidget *m_peerList = nullptr;
+    QPlainTextEdit *m_incoming = nullptr;
+    QPlainTextEdit *m_outgoing = nullptr;
 
     bool m_fadeInDone = false;
     bool m_closing = false;

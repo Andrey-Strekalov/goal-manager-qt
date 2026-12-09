@@ -1,4 +1,4 @@
-#include "mainwindow.h"
+﻿#include "mainwindow.h"
 #include "ui_mainwindow.h"
 #include "../ui/goaltimelinewidget.h"
 #include "../ui/busyoverlay.h"
@@ -9,6 +9,7 @@
 #include "../core/goalimporter.h"
 #include "../core/goalstorage.h"
 #include "../core/goaldatabase.h"
+#include "../core/udpsync.h"
 #include "../ui/filemanagerwidget.h"
 #include <QCloseEvent>
 #include <QDebug>
@@ -35,10 +36,14 @@
 #include <QSqlError>
 #include <QSqlTableModel>
 #include <QShowEvent>
+#include <QSpinBox>
 #include <QTableView>
 #include <QThread>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
+#include <QListWidget>
+#include <QLabel>
+#include <QPlainTextEdit>
 #include <QStandardItem>
 #include <QTextStream>
 #include <QItemSelectionModel>
@@ -284,6 +289,8 @@ MainWindow::MainWindow(QWidget *parent)
             qDebug() << "[LOG] Список очищен полностью";
         }
     });
+
+    setupSyncDock();
 
     statusBar()->showMessage("Готов к работе");
 }
@@ -742,6 +749,171 @@ void MainWindow::importDatabaseFromJson()
     statusBar()->showMessage(QStringLiteral("Загружено из JSON: %1")
                                  .arg(goals.size()), 4000);
 }
+void MainWindow::setupSyncDock()
+{
+    m_sync = new UdpSync(this);
+    connect(m_sync, &UdpSync::messageReceived, this, &MainWindow::onSyncMessage);
+    connect(m_sync, &UdpSync::peerDiscovered, this, &MainWindow::onPeerDiscovered);
+    connect(m_sync, &UdpSync::errorOccurred, this, [this](const QString &message) {
+        statusBar()->showMessage(message, 5000);
+        QMessageBox::warning(this, QStringLiteral("Синхронизация"), message);
+    });
+    connect(m_sync, &UdpSync::logLine, this, [this](const QString &line) {
+        qInfo().noquote() << line;
+        statusBar()->showMessage(line, 3000);
+    });
+
+    auto *dock = new QDockWidget(QStringLiteral("Синхронизация по сети"), this);
+    dock->setObjectName(QStringLiteral("syncDock"));
+    auto *panel = new QWidget(dock);
+    auto *layout = new QVBoxLayout(panel);
+    layout->setContentsMargins(8, 8, 8, 8);
+    layout->setSpacing(6);
+
+    auto *settingsRow = new QHBoxLayout();
+    m_syncName = new QLineEdit(QStringLiteral("Пользователь"), panel);
+    m_syncPort = new QSpinBox(panel);
+    m_syncPort->setRange(1024, 65535);
+    m_syncPort->setValue(45460);
+    auto *startButton = new QPushButton(QStringLiteral("Запустить"), panel);
+    auto *stopButton = new QPushButton(QStringLiteral("Остановить"), panel);
+    settingsRow->addWidget(new QLabel(QStringLiteral("Имя:"), panel));
+    settingsRow->addWidget(m_syncName, 1);
+    settingsRow->addWidget(new QLabel(QStringLiteral("Порт:"), panel));
+    settingsRow->addWidget(m_syncPort);
+    settingsRow->addWidget(startButton);
+    settingsRow->addWidget(stopButton);
+    layout->addLayout(settingsRow);
+
+    layout->addWidget(new QLabel(QStringLiteral("Соседи в сети"), panel));
+    m_peerList = new QListWidget(panel);
+    m_peerList->setMaximumHeight(90);
+    layout->addWidget(m_peerList);
+
+    auto *targetRow = new QHBoxLayout();
+    m_syncTarget = new QLineEdit(panel);
+    m_syncTarget->setPlaceholderText(QStringLiteral("IP адресата"));
+    m_syncTargetPort = new QSpinBox(panel);
+    m_syncTargetPort->setRange(1024, 65535);
+    m_syncTargetPort->setValue(45461);
+    targetRow->addWidget(new QLabel(QStringLiteral("Адресат:"), panel));
+    targetRow->addWidget(m_syncTarget, 1);
+    targetRow->addWidget(m_syncTargetPort);
+    layout->addLayout(targetRow);
+
+    auto *messageRow = new QHBoxLayout();
+    m_syncMessage = new QLineEdit(panel);
+    m_syncMessage->setPlaceholderText(QStringLiteral("Сообщение"));
+    auto *sendButton = new QPushButton(QStringLiteral("Отправить"), panel);
+    messageRow->addWidget(m_syncMessage, 1);
+    messageRow->addWidget(sendButton);
+    layout->addLayout(messageRow);
+
+    auto *fieldsRow = new QHBoxLayout();
+    m_incoming = new QPlainTextEdit(panel);
+    m_incoming->setReadOnly(true);
+    m_incoming->setPlaceholderText(QStringLiteral("Входящие"));
+    m_outgoing = new QPlainTextEdit(panel);
+    m_outgoing->setReadOnly(true);
+    m_outgoing->setPlaceholderText(QStringLiteral("Отправленные"));
+    fieldsRow->addWidget(m_incoming);
+    fieldsRow->addWidget(m_outgoing);
+    layout->addLayout(fieldsRow, 1);
+
+    dock->setWidget(panel);
+    addDockWidget(Qt::RightDockWidgetArea, dock);
+
+    connect(startButton, &QPushButton::clicked, this, &MainWindow::startSync);
+    connect(stopButton, &QPushButton::clicked, this, &MainWindow::stopSync);
+    connect(sendButton, &QPushButton::clicked, this, &MainWindow::sendSyncMessage);
+    connect(m_syncMessage, &QLineEdit::returnPressed, this, &MainWindow::sendSyncMessage);
+    connect(m_peerList, &QListWidget::itemSelectionChanged, this, [this] {
+        const auto items = m_peerList->selectedItems();
+        if (items.isEmpty())
+            return;
+        const QStringList parts = items.first()->data(Qt::UserRole).toString().split(QLatin1Char(':'));
+        if (parts.size() == 2) {
+            m_syncTarget->setText(parts.at(0));
+            m_syncTargetPort->setValue(parts.at(1).toUShort());
+        }
+    });
+}
+
+void MainWindow::startSync()
+{
+    const QString name = m_syncName->text().trimmed();
+    if (name.isEmpty()) {
+        QMessageBox::warning(this, QStringLiteral("Синхронизация"),
+                             QStringLiteral("Укажите имя"));
+        return;
+    }
+
+    QString problem;
+    if (!m_sync->start(name, quint16(m_syncPort->value()), &problem)) {
+        statusBar()->showMessage(problem, 5000);
+        QMessageBox::warning(this, QStringLiteral("Синхронизация"), problem);
+        return;
+    }
+    statusBar()->showMessage(QStringLiteral("Синхронизация запущена на порту %1")
+                                 .arg(m_syncPort->value()), 4000);
+}
+
+void MainWindow::stopSync()
+{
+    m_sync->stop();
+    m_peerList->clear();
+    statusBar()->showMessage(QStringLiteral("Синхронизация остановлена"), 3000);
+}
+
+void MainWindow::sendSyncMessage()
+{
+    if (!m_sync->isRunning()) {
+        QMessageBox::warning(this, QStringLiteral("Синхронизация"),
+                             QStringLiteral("Сначала запустите синхронизацию"));
+        return;
+    }
+
+    QHostAddress address;
+    if (!address.setAddress(m_syncTarget->text().trimmed())) {
+        QMessageBox::warning(this, QStringLiteral("Синхронизация"),
+                             QStringLiteral("Неверный IP-адрес получателя"));
+        return;
+    }
+
+    const QString text = m_syncMessage->text();
+    QString problem;
+    if (!m_sync->sendMessage(address, quint16(m_syncTargetPort->value()), text, &problem)) {
+        QMessageBox::warning(this, QStringLiteral("Синхронизация"), problem);
+        return;
+    }
+
+    m_outgoing->appendPlainText(QStringLiteral("%1 → %2:%3: %4")
+        .arg(QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss")),
+             address.toString())
+        .arg(m_syncTargetPort->value())
+        .arg(text));
+    m_syncMessage->clear();
+}
+
+void MainWindow::onSyncMessage(const QString &from, const QString &text)
+{
+    m_incoming->appendPlainText(QStringLiteral("%1 ← %2: %3")
+        .arg(QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss")), from, text));
+    statusBar()->showMessage(QStringLiteral("Сообщение от %1").arg(from), 3000);
+}
+
+void MainWindow::onPeerDiscovered(const QHostAddress &address, quint16 port, const QString &name)
+{
+    const QString key = QStringLiteral("%1:%2").arg(address.toString()).arg(port);
+    for (int i = 0; i < m_peerList->count(); ++i) {
+        if (m_peerList->item(i)->data(Qt::UserRole).toString() == key)
+            return;                     // сосед уже в списке
+    }
+
+    auto *item = new QListWidgetItem(QStringLiteral("%1 — %2").arg(name, key), m_peerList);
+    item->setData(Qt::UserRole, key);
+}
+
 void MainWindow::saveData()
 {
     QString currentTime = QTime::currentTime().toString("hh:mm:ss");
