@@ -74,6 +74,11 @@ MainWindow::MainWindow(QWidget *parent)
 {
     ui->setupUi(this);
 
+    // Валидация полей ввода: недопустимые символы и диапазоны отсекаются до сохранения.
+    ui->lineEditGoalInput->setValidator(new QRegularExpressionValidator(
+        QRegularExpression(QStringLiteral("[^;]{0,200}")), this));
+    ui->lineEditDays->setValidator(new QIntValidator(1, 3650, this));
+
     // Наложение с индикатором и уведомления поверх окна.
     busyOverlay = new BusyOverlay(ui->centralwidget);
     busyOverlay->setGeometry(ui->centralwidget->rect());
@@ -853,6 +858,12 @@ void MainWindow::setupSyncDock()
     connect(sendButton, &QPushButton::clicked, this, &MainWindow::sendSyncMessage);
     connect(m_syncMessage, &QLineEdit::returnPressed, this, &MainWindow::sendSyncMessage);
 
+    // Имя без посторонних символов, адрес — только цифры и точки.
+    m_syncName->setValidator(new QRegularExpressionValidator(
+        QRegularExpression(QStringLiteral("[A-Za-zА-Яа-я0-9 _-]{0,32}")), this));
+    m_syncTarget->setValidator(new QRegularExpressionValidator(
+        QRegularExpression(QStringLiteral("(\\d{0,3}\\.){0,3}\\d{0,3}")), this));
+    m_syncMessage->setMaxLength(500);
     connect(m_peerList, &QListWidget::itemSelectionChanged, this, [this] {
         const auto items = m_peerList->selectedItems();
         if (items.isEmpty())
