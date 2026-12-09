@@ -1,4 +1,4 @@
-#ifndef MAINWINDOW_H
+﻿#ifndef MAINWINDOW_H
 #define MAINWINDOW_H
 
 #include <QMainWindow>
@@ -25,6 +25,7 @@ class QProgressBar;
 class QThread;
 class QSqlTableModel;
 class QLineEdit;
+class QLabel;
 class QListWidget;
 class QSpinBox;
 class QPlainTextEdit;

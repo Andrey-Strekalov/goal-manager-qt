@@ -993,6 +993,17 @@ void MainWindow::onHolidaysReceived(const QJsonObject &payload, bool fromCache)
 void MainWindow::onHolidaysFailed(const QString &message)
 {
     qWarning() << "[HTTP]" << message;
+
+    // Сеть недоступна: показываем сохранённый ответ с пометкой «из кэша».
+    QJsonObject cached;
+    QDateTime savedAt;
+    QString cacheProblem;
+    if (m_holidays->loadCached(&cached, &savedAt, &cacheProblem)) {
+        displayHolidays(cached, true);
+        statusBar()->showMessage(QStringLiteral("%1. Показаны данные из кэша").arg(message), 5000);
+        return;
+    }
+
     m_holidaySource->setText(QStringLiteral("Ошибка: %1").arg(message));
     statusBar()->showMessage(message, 5000);
     QMessageBox::warning(this, QStringLiteral("Праздники"), message);
