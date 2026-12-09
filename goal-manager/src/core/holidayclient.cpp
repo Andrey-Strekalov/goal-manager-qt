@@ -1,0 +1,193 @@
+﻿#include "holidayclient.h"
+
+#include <QDebug>
+#include <QDir>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonValue>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QStandardPaths>
+#include <QUrl>
+
+namespace {
+constexpr int kTimeoutMs = 10000;
+constexpr int kMaxHolidays = 5;
+
+QJsonObject parseHolidays(const QByteArray &body, QString *error)
+{
+    QJsonParseError parseError{};
+    const QJsonDocument document = QJsonDocument::fromJson(body, &parseError);
+    if (parseError.error != QJsonParseError::NoError) {
+        if (error)
+            *error = QStringLiteral("Ответ не разобран как JSON: %1")
+                         .arg(parseError.errorString());
+        return {};
+    }
+    if (!document.isArray()) {
+        if (error)
+            *error = QStringLiteral("Ожидался массив праздников");
+        return {};
+    }
+
+    const QJsonArray array = document.array();
+    if (array.isEmpty()) {
+        if (error)
+            *error = QStringLiteral("В ответе нет ближайших праздников");
+        return {};
+    }
+
+    QJsonArray items;
+    int taken = 0;
+    for (const QJsonValue &value : array) {
+        if (taken >= kMaxHolidays)
+            break;
+        const QJsonObject object = value.toObject();
+        const QString date = object.value(QStringLiteral("date")).toString();
+        const QString name = object.value(QStringLiteral("localName")).toString();
+        if (date.isEmpty() || name.isEmpty())
+            continue;
+
+        QJsonObject item;
+        item[QStringLiteral("date")] = date;
+        item[QStringLiteral("name")] = name;
+        items.append(item);
+        ++taken;
+    }
+
+    if (items.isEmpty()) {
+        if (error)
+            *error = QStringLiteral("В ответе нет пригодных записей о праздниках");
+        return {};
+    }
+
+    QJsonObject payload;
+    payload[QStringLiteral("items")] = items;
+    payload[QStringLiteral("fetchedAt")] = QDateTime::currentDateTime().toString(Qt::ISODate);
+    return payload;
+}
+}
+
+HolidayClient::HolidayClient(QObject *parent)
+    : QObject(parent)
+    , m_manager(new QNetworkAccessManager(this))
+{
+    connect(m_manager, &QNetworkAccessManager::finished, this, &HolidayClient::onFinished);
+}
+
+QString HolidayClient::cachePath()
+{
+    const QString directory = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    QDir().mkpath(directory);
+    return QDir(directory).filePath(QStringLiteral("holidays-cache.json"));
+}
+
+QByteArray HolidayClient::readCacheFile()
+{
+    QFile file(cachePath());
+    if (!file.exists() || !file.open(QIODevice::ReadOnly))
+        return {};
+    return file.readAll();
+}
+
+void HolidayClient::requestHolidays()
+{
+    if (m_pending) {
+        emit logLine(QStringLiteral("[HTTP] предыдущий запрос отменён"));
+        m_pending->abort();
+    }
+
+    QUrl url(QStringLiteral("https://date.nager.at/api/v3/NextPublicHolidays/RU"));
+    QNetworkRequest request(url);
+    request.setRawHeader("User-Agent", "GoalManager/1.0 (educational project)");
+    request.setRawHeader("Accept", "application/json");
+    request.setTransferTimeout(kTimeoutMs);
+
+    emit logLine(QStringLiteral("[HTTP] GET %1").arg(url.toString()));
+    m_pending = m_manager->get(request);
+}
+
+void HolidayClient::onFinished(QNetworkReply *reply)
+{
+    if (!reply)
+        return;
+    reply->deleteLater();
+    if (m_pending == reply)
+        m_pending.clear();
+
+    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    const QByteArray body = reply->readAll();
+
+    if (reply->error() == QNetworkReply::OperationCanceledError) {
+        emit logLine(QStringLiteral("[HTTP] запрос отменён"));
+        return;
+    }
+    if (reply->error() == QNetworkReply::TimeoutError) {
+        emit errorOccurred(QStringLiteral("Превышено время ожидания ответа (%1 с)")
+                               .arg(kTimeoutMs / 1000));
+        return;
+    }
+    if (reply->error() != QNetworkReply::NoError) {
+        emit errorOccurred(QStringLiteral("Сеть недоступна: %1").arg(reply->errorString()));
+        return;
+    }
+    if (status != 200) {
+        emit errorOccurred(QStringLiteral("Сервис вернул код %1").arg(status));
+        return;
+    }
+
+    QString problem;
+    const QJsonObject payload = parseHolidays(body, &problem);
+    if (payload.isEmpty()) {
+        emit errorOccurred(problem);
+        return;
+    }
+
+    saveCache(body);
+    emit logLine(QStringLiteral("[HTTP] получено праздников: %1")
+                     .arg(payload.value(QStringLiteral("items")).toArray().size()));
+    emit dataReceived(payload, false);
+}
+
+void HolidayClient::saveCache(const QByteArray &body)
+{
+    QFile file(cachePath());
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        emit logLine(QStringLiteral("[CACHE] не удалось сохранить: %1").arg(file.errorString()));
+        return;
+    }
+    file.write(body);
+    file.close();
+    emit logLine(QStringLiteral("[CACHE] ответ сохранён: %1 байт").arg(body.size()));
+}
+
+bool HolidayClient::loadCached(QJsonObject *payload, QDateTime *savedAt, QString *error)
+{
+    const QByteArray body = readCacheFile();
+    if (body.isEmpty()) {
+        if (error)
+            *error = QStringLiteral("Сохранённых данных о праздниках нет");
+        return false;
+    }
+
+    QString problem;
+    const QJsonObject parsed = parseHolidays(body, &problem);
+    if (parsed.isEmpty()) {
+        if (error)
+            *error = QStringLiteral("Кэш повреждён: %1").arg(problem);
+        return false;
+    }
+
+    QFile file(cachePath());
+    if (file.open(QIODevice::ReadOnly)) {
+        if (savedAt)
+            *savedAt = file.fileTime(QFileDevice::FileModificationTime);
+    }
+
+    if (payload)
+        *payload = parsed;
+    emit logLine(QStringLiteral("[CACHE] прочитаны сохранённые праздники"));
+    return true;
+}

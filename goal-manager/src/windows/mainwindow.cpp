@@ -1,4 +1,4 @@
-﻿#include "mainwindow.h"
+#include "mainwindow.h"
 #include "ui_mainwindow.h"
 #include "../ui/goaltimelinewidget.h"
 #include "../ui/busyoverlay.h"
@@ -10,6 +10,7 @@
 #include "../core/goalstorage.h"
 #include "../core/goaldatabase.h"
 #include "../core/udpsync.h"
+#include "../core/holidayclient.h"
 #include "../ui/filemanagerwidget.h"
 #include <QCloseEvent>
 #include <QDebug>
@@ -33,6 +34,9 @@
 #include <QPropertyAnimation>
 #include <QResizeEvent>
 #include <QShortcut>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QJsonValue>
 #include <QSqlError>
 #include <QSqlTableModel>
 #include <QShowEvent>
@@ -291,6 +295,7 @@ MainWindow::MainWindow(QWidget *parent)
     });
 
     setupSyncDock();
+    setupHolidayDock();
 
     statusBar()->showMessage("Готов к работе");
 }
@@ -912,6 +917,96 @@ void MainWindow::onPeerDiscovered(const QHostAddress &address, quint16 port, con
 
     auto *item = new QListWidgetItem(QStringLiteral("%1 — %2").arg(name, key), m_peerList);
     item->setData(Qt::UserRole, key);
+}
+
+void MainWindow::setupHolidayDock()
+{
+    m_holidays = new HolidayClient(this);
+    connect(m_holidays, &HolidayClient::dataReceived, this, &MainWindow::onHolidaysReceived);
+    connect(m_holidays, &HolidayClient::errorOccurred, this, &MainWindow::onHolidaysFailed);
+    connect(m_holidays, &HolidayClient::logLine, this, [this](const QString &line) {
+        qInfo().noquote() << line;
+        statusBar()->showMessage(line, 3000);
+    });
+
+    auto *dock = new QDockWidget(QStringLiteral("Ближайшие праздники"), this);
+    dock->setObjectName(QStringLiteral("holidayDock"));
+    auto *panel = new QWidget(dock);
+    auto *layout = new QVBoxLayout(panel);
+    layout->setContentsMargins(8, 8, 8, 8);
+
+    m_holidayView = new QPlainTextEdit(panel);
+    m_holidayView->setReadOnly(true);
+    m_holidayView->setPlaceholderText(QStringLiteral("Нажмите «Обновить»"));
+    layout->addWidget(m_holidayView, 1);
+
+    m_holidaySource = new QLabel(QStringLiteral("Данные не загружены"), panel);
+    m_holidaySource->setWordWrap(true);
+    layout->addWidget(m_holidaySource);
+
+    auto *refresh = new QPushButton(QStringLiteral("Обновить"), panel);
+    layout->addWidget(refresh);
+
+    dock->setWidget(panel);
+    addDockWidget(Qt::RightDockWidgetArea, dock);
+
+    connect(refresh, &QPushButton::clicked, this, &MainWindow::refreshHolidays);
+}
+
+void MainWindow::refreshHolidays()
+{
+    m_holidaySource->setText(QStringLiteral("Запрос к сервису…"));
+    m_holidays->requestHolidays();
+}
+
+void MainWindow::displayHolidays(const QJsonObject &payload, bool fromCache)
+{
+    const QJsonArray items = payload.value(QStringLiteral("items")).toArray();
+    QString text;
+    for (const QJsonValue &value : items) {
+        const QJsonObject item = value.toObject();
+        const QDate date = QDate::fromString(item.value(QStringLiteral("date")).toString(),
+                                             Qt::ISODate);
+        text += QStringLiteral("%1 — %2\n")
+                    .arg(date.toString(QStringLiteral("dd.MM.yyyy")),
+                         item.value(QStringLiteral("name")).toString());
+    }
+    m_holidayView->setPlainText(text.trimmed());
+
+    const QString fetched = QDateTime::fromString(
+                                payload.value(QStringLiteral("fetchedAt")).toString(),
+                                Qt::ISODate)
+                                .toString(QStringLiteral("dd.MM.yyyy HH:mm"));
+    m_holidaySource->setText(fromCache
+        ? QStringLiteral("Источник: кэш (данные от %1)").arg(fetched)
+        : QStringLiteral("Источник: сеть (получено %1)").arg(fetched));
+}
+
+void MainWindow::onHolidaysReceived(const QJsonObject &payload, bool fromCache)
+{
+    displayHolidays(payload, fromCache);
+    statusBar()->showMessage(fromCache ? QStringLiteral("Праздники из кэша")
+                                       : QStringLiteral("Праздники получены"),
+                             3000);
+}
+
+void MainWindow::onHolidaysFailed(const QString &message)
+{
+    qWarning() << "[HTTP]" << message;
+
+    // Сеть недоступна: показываем сохранённый ответ с пометкой «из кэша».
+    QJsonObject cached;
+    QDateTime savedAt;
+    QString cacheProblem;
+    if (m_holidays->loadCached(&cached, &savedAt, &cacheProblem)) {
+        displayHolidays(cached, true);
+        statusBar()->showMessage(QStringLiteral("%1. Показаны данные из кэша").arg(message), 5000);
+        return;
+    }
+
+    m_holidaySource->setText(QStringLiteral("Ошибка: %1").arg(message));
+    statusBar()->showMessage(message, 5000);
+    QMessageBox::warning(this, QStringLiteral("Праздники"), message);
 }
 
 void MainWindow::saveData()
