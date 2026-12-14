@@ -225,6 +225,11 @@ QTabBar::tab:last {border-top-right-radius:16px; border-bottom-right-radius:16px
 QTabBar::tab:selected {background:#245BC0; color:white;}
 QLabel#labelTimelineTitle {font-size:34px; font-weight:700; color:%2;}
 QDialog,QMessageBox,QInputDialog,QMenu,QMenuBar,QToolBar {background:%1; color:%2;}
+QDialog {border:2px solid %4; min-width:480px; padding:16px;}
+QMessageBox {min-width:440px; padding:20px;}
+QDialog QLabel {font-size:16px;}
+QDialog QPushButton {min-height:28px; min-width:76px; padding:8px 16px;}
+QDialog QLineEdit,QDialog QDateEdit {min-height:30px;}
 QDialog QLabel,QMessageBox QLabel {background:transparent; color:%2;}
 QMenuBar::item,QToolBar QToolButton {background:%3; color:%2; border:1px solid %4; border-radius:6px; margin:2px; padding:5px 10px; font-size:14px;}
 QMenuBar::item:selected,QToolBar QToolButton:hover,QMenu::item:selected {background:%5; color:%2;}

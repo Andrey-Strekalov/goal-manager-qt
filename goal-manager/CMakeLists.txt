@@ -1,7 +1,8 @@
 cmake_minimum_required(VERSION 3.19)
-project(goal-manager LANGUAGES CXX)
+project(goal-manager VERSION 1.0.0 LANGUAGES CXX)
+include(GNUInstallDirs)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Widgets Sql Network)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Core Widgets Sql Network)
 
 qt_standard_project_setup()
 set(CMAKE_AUTORCC ON)
@@ -72,9 +73,43 @@ install(TARGETS goal-manager
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
 )
 
+if(Qt6_VERSION VERSION_LESS 6.5)
+    set(deploy_output_argument FILENAME_VARIABLE)
+else()
+    set(deploy_output_argument OUTPUT_SCRIPT)
+endif()
+
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
 qt_generate_deploy_app_script(
     TARGET goal-manager
-    OUTPUT_SCRIPT deploy_script
+    ${deploy_output_argument} deploy_script
     NO_UNSUPPORTED_PLATFORM_ERROR
 )
 install(SCRIPT ${deploy_script})
+endif()
+
+install(FILES examples/demo-goals.json
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/goal-manager/examples)
+
+# System Qt dependencies are resolved from ELF by dpkg-shlibdeps.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # Windows checkouts may use CRLF, desktop files require LF on Linux.
+    configure_file(resources/goal-manager.desktop
+        "${CMAKE_CURRENT_BINARY_DIR}/goal-manager.desktop" @ONLY NEWLINE_STYLE UNIX)
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/goal-manager.desktop"
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+    install(FILES resources/goal-manager.png DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps)
+    set(CPACK_GENERATOR DEB)
+    set(CPACK_PACKAGE_NAME goal-manager)
+    set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
+    set(CPACK_PACKAGE_CONTACT "Andrey Strekalov")
+    set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Desktop goal and deadline manager")
+    set(CPACK_PACKAGING_INSTALL_PREFIX "/usr")
+    set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
+    set(CPACK_DEBIAN_PACKAGE_MAINTAINER "Andrey Strekalov")
+    set(CPACK_DEBIAN_PACKAGE_SECTION "utils")
+    set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+    set(CPACK_DEBIAN_PACKAGE_DEPENDS "libqt6sql6-sqlite, qt6-qpa-plugins")
+    set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "qt6-wayland")
+    include(CPack)
+endif()

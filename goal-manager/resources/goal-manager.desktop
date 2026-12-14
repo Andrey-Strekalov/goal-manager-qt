@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Goal Manager
+Name[ru]=Менеджер целей
+Comment=Manage goals, steps and deadlines
+Exec=goal-manager
+Icon=goal-manager
+Terminal=false
+Categories=Office;ProjectManagement;
+StartupNotify=true
