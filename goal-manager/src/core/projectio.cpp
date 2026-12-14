@@ -6,6 +6,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QStandardPaths>
+#include <QJsonObject>
 #include <QXmlStreamReader>
 #include <QXmlStreamWriter>
 
@@ -88,6 +89,12 @@ IoResult ProjectIO::exportXml(const QList<StoredGoal> &goals, const QString &pat
         writer.writeStartElement(QStringLiteral("goal"));
         writer.writeTextElement(QStringLiteral("title"), goal.title);
         writer.writeTextElement(QStringLiteral("deadline"), goal.deadline.toString(Qt::ISODate));
+        for (const auto &step : goal.steps) {
+            writer.writeStartElement("step");
+            writer.writeAttribute("done", step.toObject()["done"].toBool() ? "1" : "0");
+            writer.writeCharacters(step.toObject()["title"].toString());
+            writer.writeEndElement();
+        }
         writer.writeEndElement();
     }
     writer.writeEndElement();
@@ -145,6 +152,9 @@ IoResult ProjectIO::importXml(const QString &path, QList<StoredGoal> *goals)
             insideGoal = true;
         } else if (insideGoal && name == QLatin1String("title")) {
             current.title = reader.readElementText().trimmed();
+        } else if (insideGoal && name == "step") {
+            const bool done = reader.attributes().value("done") == QLatin1String("1");
+            current.steps.append(QJsonObject{{"title", reader.readElementText()}, {"done", done}});
         } else if (insideGoal && name == QLatin1String("deadline")) {
             current.deadline = QDate::fromString(reader.readElementText(), Qt::ISODate);
         }

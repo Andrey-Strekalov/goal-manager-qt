@@ -26,6 +26,7 @@ bool GoalStorage::save(const QList<StoredGoal> &goals, const QString &path, QStr
     for (const StoredGoal &goal : goals) {
         QJsonObject object;
         object[QStringLiteral("title")] = goal.title;
+        object["steps"] = goal.steps;
         object[QStringLiteral("deadline")] = goal.deadline.toString(Qt::ISODate);
         array.append(object);
     }
@@ -99,6 +100,7 @@ bool GoalStorage::load(const QString &path, QList<StoredGoal> *goals, QString *e
         const QJsonObject object = value.toObject();
         StoredGoal goal;
         goal.title = object.value(QStringLiteral("title")).toString().trimmed();
+        goal.steps = object.value("steps").toArray();
         goal.deadline = QDate::fromString(
             object.value(QStringLiteral("deadline")).toString(), Qt::ISODate);
         if (goal.title.isEmpty() || !goal.deadline.isValid()) {

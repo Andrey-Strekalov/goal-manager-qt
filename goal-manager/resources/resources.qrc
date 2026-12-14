@@ -1,1 +1,1 @@
-<RCC/>
+<RCC><qresource prefix="/controls"><file>up.png</file><file>down.png</file></qresource></RCC>

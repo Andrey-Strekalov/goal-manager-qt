@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QDate>
+#include <QJsonArray>
 #include <QList>
 #include <QString>
 
@@ -9,6 +10,7 @@ struct StoredGoal
 {
     QString title;
     QDate deadline;
+    QJsonArray steps;
 };
 
 // Сохранение и загрузка списка целей в JSON.
