@@ -44,7 +44,6 @@ private:
 
     QDate rangeStart() const;
     QDate rangeEnd() const;
-    qreal xForDate(const QRect &plot, const QDate &date) const;
     QColor colorForDeadline(const QDate &deadline) const;
 
     void refresh();

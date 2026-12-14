@@ -23,6 +23,7 @@ class GoalImporter;
 class GoalDatabase;
 class UdpSync;
 class HolidayClient;
+class ToolsPanel;
 class QProgressBar;
 class QThread;
 class QSqlTableModel;
@@ -41,6 +42,7 @@ public:
     ~MainWindow();
 
 signals:
+    void windowWidthChanged();
     // Запуск разбора уходит в рабочий поток через очередь событий.
     void importRequested(const QString &path);
 
@@ -89,12 +91,12 @@ private:
     void applyDaysToDeadline(const QString &text);
     void finishSaving(const QString &message);
     void reloadGoalsFromDatabase();
-    void exportGoalsToJson();
-    void saveGoalsToFile();
+    bool saveSnapshot(QString *error);
     void ensureImportThread();
     void shutdownImportThread();
-    void setupSyncDock();
-    void setupHolidayDock();
+    void setupToolsMenu();
+    void setupSyncPanel();
+    void setupHolidayPanel();
     void displayHolidays(const QJsonObject &payload, bool fromCache);
     QList<StoredGoal> currentGoals() const;
     void replaceProjectData(const QList<StoredGoal> &goals, const QString &source);
@@ -131,6 +133,8 @@ private:
     HolidayClient *m_holidays = nullptr;
     QPlainTextEdit *m_holidayView = nullptr;
     QLabel *m_holidaySource = nullptr;
+
+    ToolsPanel *m_tools = nullptr;
 
     bool m_fadeInDone = false;
     bool m_closing = false;

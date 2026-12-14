@@ -6,6 +6,8 @@
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QStandardPaths>
+#include <QJsonDocument>
+#include <QSqlRecord>
 #include <QVariant>
 
 GoalDatabase::GoalDatabase(const QString &connectionName)
@@ -85,6 +87,11 @@ bool GoalDatabase::ensureSchema(QString *error)
         return false;
     }
 
+    if (!connection().record("goals").contains("steps") &&
+        !query.exec("ALTER TABLE goals ADD COLUMN steps TEXT NOT NULL DEFAULT '[]'")) {
+        if (error) *error = query.lastError().text();
+        return false;
+    }
     const QString createIndex = QStringLiteral(
         "CREATE INDEX IF NOT EXISTS idx_goals_title ON goals(title)");
     if (!query.exec(createIndex)) {
@@ -110,13 +117,14 @@ bool GoalDatabase::insertGoal(const StoredGoal &goal, QString *error)
     QSqlQuery query(connection());
     // Название уникально: повторная вставка не должна ломать запуск.
     if (!query.prepare(QStringLiteral(
-            "INSERT OR IGNORE INTO goals (title, deadline) VALUES (?, ?)"))) {
+            "INSERT OR IGNORE INTO goals (title, deadline, steps) VALUES (?, ?, ?)"))) {
         if (error)
             *error = query.lastError().text();
         return false;
     }
     query.bindValue(0, goal.title);
     query.bindValue(1, goal.deadline.toString(Qt::ISODate));
+    query.bindValue(2, QString::fromUtf8(QJsonDocument(goal.steps).toJson(QJsonDocument::Compact)));
     if (!query.exec()) {
         if (error)
             *error = query.lastError().text();
@@ -157,7 +165,7 @@ QList<StoredGoal> GoalDatabase::allGoals(QString *error) const
 {
     QList<StoredGoal> goals;
     QSqlQuery query(connection());
-    if (!query.exec(QStringLiteral("SELECT title, deadline FROM goals ORDER BY deadline, title"))) {
+    if (!query.exec(QStringLiteral("SELECT title, deadline, steps FROM goals ORDER BY deadline, title"))) {
         if (error)
             *error = query.lastError().text();
         return goals;
@@ -165,6 +173,7 @@ QList<StoredGoal> GoalDatabase::allGoals(QString *error) const
 
     while (query.next()) {
         StoredGoal goal;
+        goal.steps = QJsonDocument::fromJson(query.value(2).toByteArray()).array();
         goal.title = query.value(0).toString();
         goal.deadline = QDate::fromString(query.value(1).toString(), Qt::ISODate);
         if (goal.title.isEmpty() || !goal.deadline.isValid())
@@ -198,7 +207,7 @@ bool GoalDatabase::replaceAll(const QList<StoredGoal> &goals, QString *error)
             *error = message;
         return false;
     }
-    if (!query.prepare(QStringLiteral("INSERT INTO goals (title, deadline) VALUES (?, ?)"))) {
+    if (!query.prepare(QStringLiteral("INSERT INTO goals (title, deadline, steps) VALUES (?, ?, ?)"))) {
         const QString message = query.lastError().text();
         db.rollback();
         if (error)
@@ -208,6 +217,7 @@ bool GoalDatabase::replaceAll(const QList<StoredGoal> &goals, QString *error)
     for (const StoredGoal &goal : goals) {
         query.bindValue(0, goal.title);
         query.bindValue(1, goal.deadline.toString(Qt::ISODate));
+    query.bindValue(2, QString::fromUtf8(QJsonDocument(goal.steps).toJson(QJsonDocument::Compact)));
         if (!query.exec()) {
             const QString message = query.lastError().text();
             db.rollback();
@@ -244,7 +254,7 @@ bool GoalDatabase::bulkInsert(const QList<StoredGoal> &goals, QString *error)
 
     QSqlQuery query(db);
     if (!query.prepare(QStringLiteral(
-            "INSERT INTO goals (title, deadline) VALUES (?, ?)"))) {
+            "INSERT INTO goals (title, deadline, steps) VALUES (?, ?, ?)"))) {
         const QString message = query.lastError().text();
         db.rollback();
         if (error)
@@ -255,6 +265,7 @@ bool GoalDatabase::bulkInsert(const QList<StoredGoal> &goals, QString *error)
     for (const StoredGoal &goal : goals) {
         query.bindValue(0, goal.title);
         query.bindValue(1, goal.deadline.toString(Qt::ISODate));
+    query.bindValue(2, QString::fromUtf8(QJsonDocument(goal.steps).toJson(QJsonDocument::Compact)));
         if (!query.exec()) {
             const QString message = query.lastError().text();
             db.rollback();                    // откатываем весь пакет

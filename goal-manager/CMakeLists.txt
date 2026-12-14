@@ -4,6 +4,7 @@ project(goal-manager LANGUAGES CXX)
 find_package(Qt6 6.5 REQUIRED COMPONENTS Core Widgets Sql Network)
 
 qt_standard_project_setup()
+set(CMAKE_AUTORCC ON)
 
 qt_add_executable(goal-manager
     WIN32 MACOSX_BUNDLE
@@ -51,6 +52,8 @@ qt_add_executable(goal-manager
     src/core/projectio.cpp
     src/ui/filemanagerwidget.h
     src/ui/filemanagerwidget.cpp
+    src/ui/toolspanel.h
+    src/ui/toolspanel.cpp
 )
 
 set_property(TARGET goal-manager PROPERTY AUTOUIC_SEARCH_PATHS "${CMAKE_CURRENT_SOURCE_DIR}/src/ui")
