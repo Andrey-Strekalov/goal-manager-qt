@@ -10,29 +10,78 @@
 
 База и журнал приложения находятся в `%APPDATA%\goal-manager`. Для переноса на другой компьютер удобно воспользоваться меню **Файл**.
 
-## Linux — установка из исходного архива
+## Ubuntu 24.04 x64
 
-Архив `GoalManager-source.tar.gz` содержит исходный код и проект CMake. Для сборки нужны компилятор C++17, CMake 3.19 или новее и Qt 6.5 или новее с модулями Core, Widgets, Network, Sql и драйвером QSQLITE. Для запуска требуется графический сеанс.
+Приложение поставляется пакетом `goal-manager_1.0.0_amd64.deb`. Установка, запуск через команду и пункт меню, а также импорт демонстрационных данных проверены на Ubuntu 24.04 в WSL2 с WSLg и Qt 6.4.2.
 
-Для Fedora установите инструменты и системные библиотеки:
+### Установка
 
-```bash
-sudo dnf install gcc-c++ cmake ninja-build qt6-qtbase-devel qt6-qtbase-gui qt6-qtbase
-```
-
-Из каталога с архивом выполните:
+Из каталога, в котором находится пакет, выполните в терминале Ubuntu:
 
 ```bash
-tar -xzf GoalManager-source.tar.gz
-cd GoalManager
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build --parallel
-mkdir -p "$HOME/.local/bin"
-install -m 755 build/goal-manager "$HOME/.local/bin/goal-manager"
-"$HOME/.local/bin/goal-manager"
+sudo apt update
+sudo apt install ./goal-manager_1.0.0_amd64.deb
 ```
 
-Для сборки из Git начните с каталога `goal-manager`, содержащего `CMakeLists.txt`. При использовании собственного комплекта Qt передайте CMake параметр `-DCMAKE_PREFIX_PATH=/путь/к/Qt/gcc_64` и установите плагины из того же комплекта. При сообщении о недоступном QSQLITE в Fedora найдите пакет драйвера командой `dnf provides '*/sqldrivers/libqsqlite.so'`.
+APT установит приложение и необходимые зависимости. Для графического интерфейса нужен рабочий стол Linux или WSLg.
+
+### Запуск
+
+Откройте **Менеджер целей** из меню приложений или выполните:
+
+```bash
+goal-manager
+```
+
+Проверить запуск через установленный пункт меню можно командой:
+
+```bash
+gtk-launch goal-manager
+```
+
+В WSL эти команды выполняются в терминале Ubuntu. Приложение открывается отдельным графическим окном Windows через WSLg.
+
+### Данные и демонстрационный пример
+
+База `goals.db` и журнал `log.txt` хранятся в `~/.local/share/goal-manager/` при стандартных настройках XDG. У Windows и Ubuntu отдельные базы. Для переноса целей между ними используйте экспорт и импорт через меню **Файл**.
+
+В пакет включены десять целей со шагами. Чтобы загрузить их, выберите **Файл → Импорт проекта из JSON…** и укажите:
+
+```text
+/usr/share/goal-manager/examples/demo-goals.json
+```
+
+Импорт заменяет текущий список после подтверждения. Предварительно экспортируйте записи, которые нужно сохранить.
+
+### Обновление и удаление
+
+Для установки новой версии выполните `sudo apt install ./имя-нового-пакета.deb`. Для переустановки той же версии используйте `sudo apt install --reinstall ./goal-manager_1.0.0_amd64.deb`.
+
+Удаление приложения:
+
+```bash
+sudo apt remove goal-manager
+```
+
+Пользовательские данные в домашнем каталоге сохраняются после удаления пакета.
+
+### Сборка пакета
+
+```bash
+sudo apt update
+sudo apt install build-essential cmake ninja-build qt6-base-dev qt6-base-dev-tools libqt6sql6-sqlite qt6-wayland dpkg-dev desktop-file-utils
+```
+
+Из каталога `goal-manager` выполните:
+
+```bash
+cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build-linux --parallel 4
+cd build-linux
+cpack -G DEB
+```
+
+Полученный `goal-manager_1.0.0_amd64.deb` предназначен для Ubuntu 24.04 x64.
 
 ## Демонстрационные данные
 
