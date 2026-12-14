@@ -115,9 +115,8 @@ bool GoalDatabase::insertGoal(const StoredGoal &goal, QString *error)
 {
     Q_ASSERT(connection().isValid());
     QSqlQuery query(connection());
-    // Название уникально: повторная вставка не должна ломать запуск.
     if (!query.prepare(QStringLiteral(
-            "INSERT OR IGNORE INTO goals (title, deadline, steps) VALUES (?, ?, ?)"))) {
+            "INSERT INTO goals (title, deadline, steps) VALUES (?, ?, ?)"))) {
         if (error)
             *error = query.lastError().text();
         return false;

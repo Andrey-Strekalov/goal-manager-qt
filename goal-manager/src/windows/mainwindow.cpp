@@ -158,6 +158,9 @@ MainWindow::MainWindow(QWidget *parent)
     , toast(nullptr)
 {
     ui->setupUi(this);
+    const QSize savedSize = QSettings(QSettings::IniFormat, QSettings::UserScope, "GoalManager", "GoalManager").value("normalWindowSize").toSize();
+    if (savedSize.isValid() && !savedSize.isEmpty())
+        resize(savedSize);
 
     // Валидация полей ввода: недопустимые символы и диапазоны отсекаются до сохранения.
     ui->lineEditGoalInput->setValidator(new QRegularExpressionValidator(
@@ -418,6 +421,7 @@ MainWindow::MainWindow(QWidget *parent)
             return;
         }
         reloadGoalsFromDatabase();
+        toast->showMessage(tr("Цель удалена: %1").arg(title));
         qDebug() << "[LOG] Удалена цель:" << title;
     });
 
@@ -434,6 +438,7 @@ MainWindow::MainWindow(QWidget *parent)
                 return;
             }
             reloadGoalsFromDatabase();
+            toast->showMessage(tr("Список целей очищен"));
             qDebug() << "[LOG] Список очищен полностью";
         }
     });
@@ -621,6 +626,7 @@ void MainWindow::addGoal(const QString &title, const QDate &deadline)
         return;
     }
     reloadGoalsFromDatabase();
+    toast->showMessage(tr("Цель добавлена: %1").arg(title));
 }
 
 void MainWindow::reloadGoalsFromDatabase()
@@ -757,6 +763,10 @@ void MainWindow::closeEvent(QCloseEvent *event)
         event->accept();
         return;
     }
+    // normalGeometry хранит размер обычного окна и при закрытии в развёрнутом виде.
+    const QSize normalSize = normalGeometry().size();
+    if (!normalSize.isEmpty())
+        QSettings(QSettings::IniFormat, QSettings::UserScope, "GoalManager", "GoalManager").setValue("normalWindowSize", normalSize);
     m_closing = true;
     event->ignore();
 
@@ -967,18 +977,7 @@ void MainWindow::addDatabaseRow()
     if (!ok || title.isEmpty())
         return;
 
-    StoredGoal goal;
-    goal.title = title;
-    goal.deadline = QDate::currentDate().addDays(7);
-
-    QString problem;
-    if (!m_db->insertGoal(goal, &problem)) {
-        QMessageBox::warning(this, QStringLiteral("База данных"), problem);
-        return;
-    }
-
-    reloadGoalsFromDatabase();
-    statusBar()->showMessage(QStringLiteral("Цель добавлена в базу: %1").arg(title), 3000);
+    addGoal(title, QDate::currentDate().addDays(7));
 }
 
 void MainWindow::removeDatabaseRows()
@@ -1014,7 +1013,7 @@ void MainWindow::removeDatabaseRows()
     }
 
     reloadGoalsFromDatabase();
-    statusBar()->showMessage(QStringLiteral("Удалено строк: %1").arg(numbers.size()), 3000);
+    toast->showMessage(tr("Удалено целей: %1").arg(numbers.size()));
 }
 
 void MainWindow::submitDatabaseChanges()

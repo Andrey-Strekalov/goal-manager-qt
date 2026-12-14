@@ -18,6 +18,7 @@ ToastNotification::ToastNotification(QWidget *parent)
     layout->setContentsMargins(16, 10, 16, 10);
 
     m_label = new QLabel(this);
+    m_label->setTextFormat(Qt::PlainText);
     m_label->setWordWrap(true);
     layout->addWidget(m_label);
 
@@ -36,7 +37,7 @@ void ToastNotification::paintEvent(QPaintEvent *)
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing, true);
     painter.setPen(Qt::NoPen);
-    painter.setBrush(palette().color(QPalette::Highlight));
+    painter.setBrush(QColor("#245BC0"));
     painter.drawRoundedRect(rect(), 10, 10);
 }
 
@@ -45,8 +46,10 @@ void ToastNotification::showMessage(const QString &text, int holdMs)
     if (!parentWidget())
         return;
 
+    m_group->stop();
+    m_group->clear();
     m_label->setText(text);
-    m_label->setStyleSheet(QStringLiteral("color: white;"));
+    m_label->setStyleSheet(QStringLiteral("color: white; background: transparent;"));
 
     adjustSize();
     const int toastWidth = qMin(360, parentWidget()->width() - 40);
@@ -60,8 +63,6 @@ void ToastNotification::showMessage(const QString &text, int holdMs)
     m_effect->setOpacity(1.0);
     raise();
     show();
-
-    m_group->clear();
 
     auto *slide = new QPropertyAnimation(this, "geometry", this);
     slide->setDuration(320);
