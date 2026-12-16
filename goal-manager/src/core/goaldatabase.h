@@ -10,7 +10,8 @@
 class GoalDatabase
 {
 public:
-    explicit GoalDatabase(const QString &connectionName = QStringLiteral("goalsdb"));
+    explicit GoalDatabase(const QString &connectionName = QStringLiteral("goalsdb"),
+                          const QString &path = {});
     ~GoalDatabase();
 
     bool open(QString *error);

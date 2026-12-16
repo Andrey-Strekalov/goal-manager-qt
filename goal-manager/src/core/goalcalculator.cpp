@@ -1,19 +1,18 @@
 #include "goalcalculator.h"
 
 int GoalCalculator::calculateProgress(const Goal& goal) {
-    if (goal.steps.isEmpty()) {
-        return 0; // Если шагов нет, прогресс 0%
-    }
+    qsizetype completed = 0;
+    for (const Step& step : goal.steps)
+        completed += step.isCompleted;
+    return calculateProgress(completed, goal.steps.size());
+}
 
-    int completed = 0;
-    for (const Step& step : goal.steps) {
-        if (step.isCompleted) {
-            completed++;
-        }
-    }
-
-    // Считаем процент: (выполненные / всего) * 100
-    return (completed * 100) / goal.steps.size();
+int GoalCalculator::calculateProgress(qsizetype completed, qsizetype total) {
+    if (total <= 0 || completed <= 0)
+        return 0;
+    if (completed >= total)
+        return 100;
+    return static_cast<int>((100.0 * completed) / total);
 }
 
 int GoalCalculator::daysUntilDeadline(const QDate& deadline) {

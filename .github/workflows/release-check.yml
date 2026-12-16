@@ -1,0 +1,83 @@
+name: Build and verify distributions
+
+on:
+  workflow_dispatch:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  ubuntu:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build qt6-base-dev qt6-base-dev-tools libqt6sql6-sqlite qt6-qpa-plugins dpkg-dev desktop-file-utils
+      - name: Configure, build and test
+        run: |
+          cmake -S goal-manager -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build build-linux --parallel 2
+          ctest --test-dir build-linux --output-on-failure --output-junit linux-tests.xml
+      - name: Package
+        working-directory: build-linux
+        run: cpack -G DEB
+      - name: Inspect Debian package
+        run: |
+          dpkg-deb --info build-linux/goal-manager_1.0.0_amd64.deb
+          dpkg-deb --extract build-linux/goal-manager_1.0.0_amd64.deb unpacked-linux
+          test -x unpacked-linux/usr/bin/goal-manager
+          desktop-file-validate unpacked-linux/usr/share/applications/goal-manager.desktop
+          test -f unpacked-linux/usr/share/goal-manager/examples/demo-goals.json
+          sudo apt-get -s install ./build-linux/goal-manager_1.0.0_amd64.deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GoalManager-Ubuntu-24.04-x64
+          path: |
+            build-linux/goal-manager_*.deb
+            build-linux/linux-tests.xml
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Qt for MSVC 2022
+        shell: pwsh
+        run: |
+          python -m pip install aqtinstall
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -O "$env:RUNNER_TEMP/Qt"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $qt = Join-Path $env:RUNNER_TEMP "Qt/6.8.3/msvc2022_64"
+          if (!(Test-Path "$qt/bin/qmake.exe")) { throw "Qt kit not found: $qt" }
+          "QT_ROOT=$qt" >> $env:GITHUB_ENV
+          "$qt/bin" >> $env:GITHUB_PATH
+      - name: Configure, build and test
+        shell: pwsh
+        run: |
+          cmake -S goal-manager -B build-windows -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH="$env:QT_ROOT" -DBUILD_TESTING=ON
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build-windows --config Release --parallel 2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ctest --test-dir build-windows -C Release --output-on-failure --output-junit windows-tests.xml
+      - name: Package and inspect Windows archive
+        shell: pwsh
+        run: |
+          cmake --install build-windows --config Release --prefix "$pwd/dist/GoalManager-Windows-x64"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $root = "$pwd/dist/GoalManager-Windows-x64"
+          if (!(Test-Path "$root/bin/goal-manager.exe")) { throw "Missing application" }
+          foreach ($plugin in @("qwindows.dll", "qsqlite.dll")) {
+            if (!(Get-ChildItem $root -Recurse -Filter $plugin)) { throw "Missing plugin: $plugin" }
+          }
+          Compress-Archive -Path $root -DestinationPath "$pwd/dist/GoalManager-Windows-x64.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GoalManager-Windows-x64
+          path: |
+            dist/GoalManager-Windows-x64.zip
+            build-windows/windows-tests.xml
+          if-no-files-found: error

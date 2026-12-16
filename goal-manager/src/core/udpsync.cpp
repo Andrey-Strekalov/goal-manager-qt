@@ -1,4 +1,4 @@
-﻿#include "udpsync.h"
+#include "udpsync.h"
 
 #include <QAbstractSocket>
 #include <QDebug>
@@ -254,14 +254,7 @@ void UdpSync::handlePacket(const QByteArray &datagram, const QHostAddress &sende
     }
 
     if (type == QLatin1String("MSG")) {
-        QString text;
-        if (fields.size() > 4) {
-            const int fourthSeparator = line.indexOf(QLatin1Char('|'),
-                                                     line.indexOf(QLatin1Char('|'),
-                                                                  line.indexOf(QLatin1Char('|'))
-                                                                  + 1) + 1);
-            text = line.mid(fourthSeparator + 1);
-        }
+        const QString text = fields.mid(4).join(QLatin1Char('|'));
         emit messageReceived(peerName, text);
         emit logLine(QStringLiteral("[UDP] сообщение от %1").arg(peerName));
     }

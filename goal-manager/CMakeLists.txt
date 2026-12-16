@@ -1,15 +1,17 @@
 cmake_minimum_required(VERSION 3.19)
 project(goal-manager VERSION 1.0.0 LANGUAGES CXX)
 include(GNUInstallDirs)
+include(CTest)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(Qt6 6.4 REQUIRED COMPONENTS Core Widgets Sql Network)
 
 qt_standard_project_setup()
 set(CMAKE_AUTORCC ON)
 
-qt_add_executable(goal-manager
-    WIN32 MACOSX_BUNDLE
-    src/main.cpp
+set(GOAL_MANAGER_UI_SOURCES
     src/windows/mainwindow.cpp
     src/windows/mainwindow.h
     src/ui/mainwindow.ui
@@ -25,7 +27,6 @@ qt_add_executable(goal-manager
     src/ui/fadedialog.h
     resources/resources.qrc
     src/core/step.h
-    src/core/step.cpp
     src/core/goal.h
     src/core/goalvalidator.h
     src/core/goalvalidator.cpp
@@ -57,6 +58,14 @@ qt_add_executable(goal-manager
     src/ui/toolspanel.cpp
 )
 
+qt_add_executable(goal-manager WIN32 MACOSX_BUNDLE src/main.cpp ${GOAL_MANAGER_UI_SOURCES})
+if(WIN32)
+    enable_language(RC)
+    target_sources(goal-manager PRIVATE resources/goal-manager.rc)
+    set_property(SOURCE resources/goal-manager.rc APPEND PROPERTY OBJECT_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/resources/goal-manager.ico")
+endif()
+
 set_property(TARGET goal-manager PROPERTY AUTOUIC_SEARCH_PATHS "${CMAKE_CURRENT_SOURCE_DIR}/src/ui")
 
 target_link_libraries(goal-manager
@@ -66,6 +75,30 @@ target_link_libraries(goal-manager
         Qt::Sql
         Qt::Network
 )
+
+if(BUILD_TESTING)
+    find_package(Qt6 REQUIRED COMPONENTS Test)
+    qt_add_executable(goal-manager-tests
+        tests/core_tests.cpp
+        src/core/goalcalculator.cpp
+        src/core/goalvalidator.cpp
+        src/core/goaldatabase.cpp
+        src/core/goalstorage.cpp
+        src/core/projectio.cpp
+    )
+    target_include_directories(goal-manager-tests PRIVATE src/core)
+    target_link_libraries(goal-manager-tests PRIVATE Qt::Core Qt::Sql Qt::Test)
+    add_test(NAME goal-manager-core COMMAND goal-manager-tests)
+
+    qt_add_executable(goal-manager-ui-smoke tests/ui_smoke.cpp ${GOAL_MANAGER_UI_SOURCES})
+    set_property(TARGET goal-manager-ui-smoke PROPERTY
+        AUTOUIC_SEARCH_PATHS "${CMAKE_CURRENT_SOURCE_DIR}/src/ui")
+    target_include_directories(goal-manager-ui-smoke PRIVATE src)
+    target_link_libraries(goal-manager-ui-smoke PRIVATE Qt::Widgets Qt::Network Qt::Sql Qt::Test)
+    add_test(NAME goal-manager-ui-smoke COMMAND goal-manager-ui-smoke)
+    set_tests_properties(goal-manager-ui-smoke PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
+endif()
 
 install(TARGETS goal-manager
     BUNDLE  DESTINATION .

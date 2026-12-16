@@ -3,10 +3,12 @@
 #include "core/logger.h"
 #include "ui/theme.h"
 #include <QApplication>
+#include <QIcon>
 
 int main(int argc, char *argv[])
 {
     QApplication a(argc, argv);
+    a.setWindowIcon(QIcon(QStringLiteral(":/app/goal-manager.png")));
     a.setStyle("Fusion");
     a.setPalette(appPalette(false));
     a.setStyleSheet(appStyleSheet());

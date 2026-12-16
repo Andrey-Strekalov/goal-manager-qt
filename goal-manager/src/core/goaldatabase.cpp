@@ -10,8 +10,8 @@
 #include <QSqlRecord>
 #include <QVariant>
 
-GoalDatabase::GoalDatabase(const QString &connectionName)
-    : m_name(connectionName)
+GoalDatabase::GoalDatabase(const QString &connectionName, const QString &path)
+    : m_name(connectionName), m_path(path)
 {
 }
 
@@ -47,7 +47,8 @@ bool GoalDatabase::open(QString *error)
         return false;
     }
 
-    m_path = databasePath();
+    if (m_path.isEmpty())
+        m_path = databasePath();
     const QString directory = QFileInfo(m_path).absolutePath();
     if (!QDir().mkpath(directory)) {
         if (error)
@@ -216,7 +217,7 @@ bool GoalDatabase::replaceAll(const QList<StoredGoal> &goals, QString *error)
     for (const StoredGoal &goal : goals) {
         query.bindValue(0, goal.title);
         query.bindValue(1, goal.deadline.toString(Qt::ISODate));
-    query.bindValue(2, QString::fromUtf8(QJsonDocument(goal.steps).toJson(QJsonDocument::Compact)));
+        query.bindValue(2, QString::fromUtf8(QJsonDocument(goal.steps).toJson(QJsonDocument::Compact)));
         if (!query.exec()) {
             const QString message = query.lastError().text();
             db.rollback();
@@ -264,7 +265,7 @@ bool GoalDatabase::bulkInsert(const QList<StoredGoal> &goals, QString *error)
     for (const StoredGoal &goal : goals) {
         query.bindValue(0, goal.title);
         query.bindValue(1, goal.deadline.toString(Qt::ISODate));
-    query.bindValue(2, QString::fromUtf8(QJsonDocument(goal.steps).toJson(QJsonDocument::Compact)));
+        query.bindValue(2, QString::fromUtf8(QJsonDocument(goal.steps).toJson(QJsonDocument::Compact)));
         if (!query.exec()) {
             const QString message = query.lastError().text();
             db.rollback();                    // откатываем весь пакет
