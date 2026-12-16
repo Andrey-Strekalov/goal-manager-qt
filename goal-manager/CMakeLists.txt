@@ -59,6 +59,12 @@ set(GOAL_MANAGER_UI_SOURCES
 )
 
 qt_add_executable(goal-manager WIN32 MACOSX_BUNDLE src/main.cpp ${GOAL_MANAGER_UI_SOURCES})
+if(WIN32)
+    enable_language(RC)
+    target_sources(goal-manager PRIVATE resources/goal-manager.rc)
+    set_property(SOURCE resources/goal-manager.rc APPEND PROPERTY OBJECT_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/resources/goal-manager.ico")
+endif()
 
 set_property(TARGET goal-manager PROPERTY AUTOUIC_SEARCH_PATHS "${CMAKE_CURRENT_SOURCE_DIR}/src/ui")
 

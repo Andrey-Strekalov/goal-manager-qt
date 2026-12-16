@@ -1,1 +1,9 @@
-<RCC><qresource prefix="/controls"><file>up.png</file><file>down.png</file></qresource></RCC>
+<RCC>
+    <qresource prefix="/controls">
+        <file>up.png</file>
+        <file>down.png</file>
+    </qresource>
+    <qresource prefix="/app">
+        <file>goal-manager.png</file>
+    </qresource>
+</RCC>
