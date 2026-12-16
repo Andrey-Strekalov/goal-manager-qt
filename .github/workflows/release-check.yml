@@ -3,6 +3,8 @@ name: Build and verify distributions
 on:
   workflow_dispatch:
   pull_request:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
@@ -32,11 +34,15 @@ jobs:
           desktop-file-validate unpacked-linux/usr/share/applications/goal-manager.desktop
           test -f unpacked-linux/usr/share/goal-manager/examples/demo-goals.json
           sudo apt-get -s install ./build-linux/goal-manager_1.0.0_amd64.deb
+      - name: Stage Debian package
+        run: |
+          mkdir -p dist
+          cp build-linux/goal-manager_1.0.0_amd64.deb dist/
       - uses: actions/upload-artifact@v4
         with:
           name: GoalManager-Ubuntu-24.04-x64
           path: |
-            build-linux/goal-manager_*.deb
+            dist/goal-manager_*.deb
             build-linux/linux-tests.xml
           if-no-files-found: error
 

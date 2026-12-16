@@ -4,15 +4,15 @@
 
 | Проверка | Результат |
 | --- | --- |
-| Сборка и автотесты | [GitHub Actions](https://github.com/Andrey-Strekalov/goal-manager-qt/actions/runs/49769140805) успешно собрал ZIP для Windows и DEB для Ubuntu 24.04 на коммите `a048359`. На каждой ОС прошли обе группы CTest. |
-| Windows 11 | Приложение запущено вне Qt Creator из распакованного архива GitHub Actions. В следующей сборке проверены значок в заголовке окна, список целей, шкала сроков и панель SQLite. |
-| Ubuntu 24.04, VirtualBox | Готовый DEB из [предыдущего прогона](https://github.com/Andrey-Strekalov/goal-manager-qt/actions/runs/49759910929) установлен через APT. Цель «prepare demo» сохранила два шага и прогресс 50% после перезапуска. [Журнал запуска и завершения](log-ubuntu-2026-12-16.txt). |
+| Сборка и автотесты | [GitHub Actions](https://github.com/Andrey-Strekalov/goal-manager-qt/actions/runs/49769140805) успешно собрал ZIP для Windows и DEB для Ubuntu 24.04 на коммите `a048359`. На каждой ОС прошли обе группы CTest. [Повторная проверка перед слиянием PR №18](https://github.com/Andrey-Strekalov/goal-manager-qt/actions/runs/49771293857) на `c6778fc` также пройдена. |
+| Windows 11 | Приложение запущено вне Qt Creator из распакованного архива GitHub Actions. В следующей сборке проверены значок в заголовке окна, список целей, шкала сроков и панель SQLite. [Скриншот](../images/windows-11-live.png). |
+| Ubuntu 24.04, VirtualBox | Готовый DEB из [предыдущего прогона](https://github.com/Andrey-Strekalov/goal-manager-qt/actions/runs/49759910929) установлен через APT. Цель «prepare demo» сохранила два шага и прогресс 50% после перезапуска. [Скриншот](../images/ubuntu-24.04-live.png). [Журнал запуска и завершения](log-ubuntu-2026-12-16.txt). |
 | SQLite и JSON/XML | Тесты подтверждают восстановление целей после открытия базы, обмен JSON/XML, отклонение повреждённых записей и откат при ошибке транзакции. |
 | Сеть | В приложении есть панель праздников и обмен сообщениями между экземплярами по UDP. В ручной прогон дистрибутивов внешний API и обмен между двумя компьютерами не входили. UDP не синхронизирует базу SQLite. |
 
 [Руководство пользователя](../user-guide.md), [руководство разработчика](../developer-guide.md), [история версий](../../CHANGELOG.md).
 
-Прежние материалы для сравнения: [CTest Windows](ctest-windows.txt), [CTest Debian](ctest-linux.txt), [снимок Debian offscreen](../images/linux-offscreen.png) и [журнал Debian](log.txt). Они не подменяют проверку Ubuntu в графическом сеансе. Актуальные снимки Windows и Ubuntu включены в отчёт ЛР № 18.
+Прежние материалы для сравнения: [CTest Windows](ctest-windows.txt), [CTest Debian](ctest-linux.txt), [снимок Debian offscreen](../images/linux-offscreen.png) и [журнал Debian](log.txt). Они не подменяют живой запуск на целевых ОС. Актуальные снимки Windows и Ubuntu также включены в отчёт ЛР № 18.
 
 ## План проверки на каждой ОС
 

@@ -1,0 +1,4 @@
+# Локальные сборки и готовые дистрибутивы. Бинарники публикуются в GitHub Releases.
+/dist/
+/build-linux/
+/build-windows/
