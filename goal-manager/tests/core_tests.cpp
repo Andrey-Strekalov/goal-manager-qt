@@ -86,6 +86,16 @@ private slots:
         QTest::newRow("broken JSON") << QByteArray("{") << false;
         QTest::newRow("JSON missing goals") << QByteArray(R"({"formatVersion":1})") << false;
         QTest::newRow("JSON wrong goals type") << QByteArray(R"({"formatVersion":1,"goals":{}})") << false;
+        QTest::newRow("JSON partial goal list") << QByteArray(
+            R"({"formatVersion":1,"goals":[{"title":"A","deadline":"2026-12-31"},{"title":"B","deadline":"invalid"}]})") << false;
+        QTest::newRow("JSON invalid steps object") << QByteArray(
+            R"({"formatVersion":1,"goals":[{"title":"A","deadline":"2026-12-31","steps":{}}]})") << false;
+        QTest::newRow("JSON invalid step state") << QByteArray(
+            R"({"formatVersion":1,"goals":[{"title":"A","deadline":"2026-12-31","steps":[{"title":"B","done":"false"}]}]})") << false;
+        QTest::newRow("XML invalid step state") << QByteArray(
+            R"(<project version="1"><goals><goal><title>A</title><deadline>2026-12-31</deadline><step done="x">B</step></goal></goals></project>)") << true;
+        QTest::newRow("XML step without title") << QByteArray(
+            R"(<project version="1"><goals><goal><title>A</title><deadline>2026-12-31</deadline><step done="0"> </step></goal></goals></project>)") << true;
         QTest::newRow("broken XML") << QByteArray("<project version=\"1\"><goals>") << true;
         QTest::newRow("XML wrong root") << QByteArray("<foo version=\"1\"><goals/></foo>") << true;
         QTest::newRow("XML wrong version") << QByteArray("<project version=\"2\"><goals/></project>") << true;
@@ -108,6 +118,23 @@ private slots:
         QVERIFY(!result.error.isEmpty());
         QCOMPARE(output.size(), 1);
         QCOMPARE(output.front().title, QStringLiteral("unchanged"));
+    }
+
+    void readsLegacyJsonWithoutSteps() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        QFile file(directory.filePath(QStringLiteral("legacy.json")));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        const QByteArray bytes = R"({"formatVersion":1,"goals":[{"title":"Legacy","deadline":"2020-01-01"}]})";
+        QCOMPARE(file.write(bytes), bytes.size());
+        file.close();
+
+        QList<StoredGoal> output;
+        const IoResult result = ProjectIO::importJson(file.fileName(), &output);
+        QVERIFY2(result.ok, qPrintable(result.error));
+        QCOMPARE(output.size(), 1);
+        QVERIFY(output.front().steps.isEmpty());
+        QCOMPARE(output.front().deadline, QDate(2020, 1, 1));
     }
 
     void sqlitePersistenceAndRollback() {

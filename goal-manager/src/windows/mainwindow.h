@@ -113,6 +113,7 @@ private:
 
     QThread *m_importThread = nullptr;
     GoalImporter *m_importer = nullptr;
+    bool m_importCanceled = false;
     QProgressBar *m_progressBar = nullptr;
 
     GoalDatabase *m_db = nullptr;

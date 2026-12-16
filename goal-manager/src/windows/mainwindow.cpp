@@ -343,9 +343,13 @@ MainWindow::MainWindow(QWidget *parent)
 
     // Выделение в списке подсвечивает цель на таймлайне и наоборот.
     const auto updateSelection = [this, goalFilter] {
-        const QModelIndex current = goalFilter->mapToSource(ui->listViewGoals->currentIndex());
+        QModelIndex current = goalFilter->mapToSource(ui->listViewGoals->currentIndex());
+        const bool deleteEnabled = current.isValid() && !current.parent().isValid();
+        if (current.parent().isValid())
+            current = current.parent();
+        current = current.siblingAtColumn(0);
         timeline->setSelectedRow(current.row());
-        ui->btnDelete->setEnabled(current.isValid());
+        ui->btnDelete->setEnabled(deleteEnabled);
         ui->goalTitle->setText(current.isValid() ? current.data().toString()
                                                 : QStringLiteral("Цель не выбрана"));
         const QDate deadline = current.data(GoalTimelineWidget::DeadlineRole).toDate();
@@ -412,11 +416,11 @@ MainWindow::MainWindow(QWidget *parent)
 
     connect(ui->btnDelete, &QPushButton::clicked, this, [this]() {
         QModelIndex currentIndex = ui->listViewGoals->currentIndex();
-        if (!currentIndex.isValid()) {
+        if (!currentIndex.isValid() || currentIndex.parent().isValid()) {
             QMessageBox::information(this, "Внимание", "Выберите цель для удаления.");
             return;
         }
-        const QString title = currentIndex.data(Qt::DisplayRole).toString();
+        const QString title = currentIndex.siblingAtColumn(0).data(Qt::DisplayRole).toString();
         if (QMessageBox::question(this, QStringLiteral("Удаление цели"),
                                   QStringLiteral("Удалить цель «%1»?").arg(title),
                                   QMessageBox::Yes | QMessageBox::No,
@@ -512,9 +516,11 @@ MainWindow::MainWindow(QWidget *parent)
     const auto applyTheme = [](bool enabled) {
         qApp->setPalette(appPalette(enabled));
         qApp->setStyleSheet(appStyleSheet(enabled));
-        QSettings("GoalManager","GoalManager").setValue("dark",enabled);
+        QSettings(QSettings::defaultFormat(), QSettings::UserScope, "GoalManager", "GoalManager")
+            .setValue("dark",enabled);
     };
-    dark->setChecked(QSettings("GoalManager","GoalManager").value("dark",false).toBool());
+    dark->setChecked(QSettings(QSettings::defaultFormat(), QSettings::UserScope, "GoalManager", "GoalManager")
+                         .value("dark",false).toBool());
     applyTheme(dark->isChecked());
     connect(dark,&QAction::toggled,this,applyTheme);
     auto *statusButtons = new QButtonGroup(this);
@@ -862,6 +868,8 @@ void MainWindow::importGoals()
         return;
 
     ensureImportThread();
+    m_importer->prepare();
+    m_importCanceled = false;
     m_progressBar->setValue(0);
     m_progressBar->show();
     statusBar()->showMessage(QStringLiteral("Импорт: чтение файла…"));
@@ -870,12 +878,17 @@ void MainWindow::importGoals()
 
 void MainWindow::cancelImport()
 {
-    if (m_importer)
+    if (m_importer && m_progressBar->isVisible()) {
+        m_importCanceled = true;
         m_importer->cancel();
+        statusBar()->showMessage(QStringLiteral("Отменяем импорт…"));
+    }
 }
 
 void MainWindow::onImportProgress(int percent)
 {
+    if (m_importCanceled)
+        return;
     m_progressBar->setValue(percent);
     statusBar()->showMessage(QStringLiteral("Импорт: %1%").arg(percent));
 }
@@ -884,7 +897,17 @@ void MainWindow::onImportFinished(int accepted, int skipped)
 {
     m_progressBar->hide();
 
-    if (m_importer && m_db) {
+    if (m_importCanceled) {
+        statusBar()->showMessage(QStringLiteral("Импорт отменён. Данные не изменены."), 5000);
+        qInfo() << "[IMPORT] отменён без записи";
+        return;
+    }
+    if (!m_importer || !m_db) {
+        onImportFailed(QStringLiteral("Импорт не выполнен: база данных недоступна."));
+        return;
+    }
+
+    {
         const QList<ImportedGoal> imported = m_importer->results();
         QList<StoredGoal> goals;
         for (const ImportedGoal &goal : imported) {
@@ -896,10 +919,11 @@ void MainWindow::onImportFinished(int accepted, int skipped)
 
         // Пакет уходит в базу одной транзакцией, затем список перечитывается.
         QString problem;
-        if (!goals.isEmpty() && !m_db->bulkInsert(goals, &problem))
-            QMessageBox::warning(this, QStringLiteral("Импорт целей"), problem);
-        else
-            reloadGoalsFromDatabase();
+        if (!goals.isEmpty() && !m_db->bulkInsert(goals, &problem)) {
+            onImportFailed(QStringLiteral("Импорт не выполнен: %1").arg(problem));
+            return;
+        }
+        reloadGoalsFromDatabase();
     }
 
     const QString message = QStringLiteral("Импорт завершён: добавлено %1, пропущено %2")
@@ -911,6 +935,11 @@ void MainWindow::onImportFinished(int accepted, int skipped)
 void MainWindow::onImportFailed(const QString &message)
 {
     m_progressBar->hide();
+    if (m_importCanceled) {
+        statusBar()->showMessage(QStringLiteral("Импорт отменён. Данные не изменены."), 5000);
+        return;
+    }
+    qWarning() << "[IMPORT]" << message;
     statusBar()->showMessage(message, 5000);
     QMessageBox::warning(this, QStringLiteral("Импорт целей"), message);
 }

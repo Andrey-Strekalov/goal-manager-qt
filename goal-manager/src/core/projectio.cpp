@@ -151,8 +151,18 @@ IoResult ProjectIO::importXml(const QString &path, QList<StoredGoal> *goals)
             if (reader.name() == QLatin1String("title")) {
                 current.title = reader.readElementText().trimmed();
             } else if (reader.name() == QLatin1String("step")) {
-                const bool done = reader.attributes().value(QLatin1String("done")) == QLatin1String("1");
-                current.steps.append(QJsonObject{{"title", reader.readElementText()}, {"done", done}});
+                const auto done = reader.attributes().value(QLatin1String("done"));
+                if (done != QLatin1String("0") && done != QLatin1String("1")) {
+                    reader.raiseError(QStringLiteral("Некорректный статус шага"));
+                    break;
+                }
+                const bool completed = done == QLatin1String("1");
+                const QString title = reader.readElementText();
+                if (title.trimmed().isEmpty()) {
+                    reader.raiseError(QStringLiteral("Шаг без названия"));
+                    break;
+                }
+                current.steps.append(QJsonObject{{"title", title}, {"done", completed}});
             } else if (reader.name() == QLatin1String("deadline")) {
                 current.deadline = QDate::fromString(reader.readElementText(), Qt::ISODate);
             } else {

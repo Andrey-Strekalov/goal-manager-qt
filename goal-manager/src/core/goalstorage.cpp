@@ -95,7 +95,6 @@ bool GoalStorage::load(const QString &path, QList<StoredGoal> *goals, QString *e
     }
 
     QList<StoredGoal> loaded;
-    int skipped = 0;
     const QJsonValue valueGoals = root.value(QStringLiteral("goals"));
     if (!valueGoals.isArray()) {
         if (error)
@@ -103,29 +102,39 @@ bool GoalStorage::load(const QString &path, QList<StoredGoal> *goals, QString *e
         return false;
     }
     const QJsonArray array = valueGoals.toArray();
+    qsizetype goalNumber = 0;
     for (const QJsonValue &value : array) {
+        ++goalNumber;
         const QJsonObject object = value.toObject();
         StoredGoal goal;
         goal.title = object.value(QStringLiteral("title")).toString().trimmed();
-        goal.steps = object.value("steps").toArray();
         goal.deadline = QDate::fromString(
             object.value(QStringLiteral("deadline")).toString(), Qt::ISODate);
-        if (goal.title.isEmpty() || !goal.deadline.isValid()) {
-            ++skipped;
-            continue;
+        const QJsonValue steps = object.value(QStringLiteral("steps"));
+        // В ранних файлах формата 1 поля steps не было.
+        if (!value.isObject() || goal.title.isEmpty() || !goal.deadline.isValid()
+            || (!steps.isUndefined() && !steps.isArray())) {
+            if (error)
+                *error = QStringLiteral("Некорректная цель №%1").arg(goalNumber);
+            return false;
+        }
+        goal.steps = steps.toArray();
+        qsizetype stepNumber = 0;
+        for (const QJsonValue &step : goal.steps) {
+            ++stepNumber;
+            const QJsonObject item = step.toObject();
+            if (!step.isObject() || item.value(QStringLiteral("title")).toString().trimmed().isEmpty()
+                || !item.value(QStringLiteral("done")).isBool()) {
+                if (error)
+                    *error = QStringLiteral("Некорректный шаг №%1 в цели №%2")
+                                 .arg(stepNumber).arg(goalNumber);
+                return false;
+            }
         }
         loaded.append(goal);
     }
 
-    if (loaded.isEmpty() && skipped > 0) {
-        if (error)
-            *error = QStringLiteral("В файле нет ни одной пригодной записи");
-        return false;
-    }
-
     if (goals)
         *goals = loaded;
-    if (skipped > 0)
-        qWarning() << "Пропущено повреждённых записей:" << skipped;
     return true;
 }

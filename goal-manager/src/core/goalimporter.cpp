@@ -7,6 +7,8 @@
 #include <QTextStream>
 #include <QThread>
 
+#include <utility>
+
 GoalImporter::GoalImporter(QObject *parent)
     : QObject(parent)
 {
@@ -19,6 +21,13 @@ QList<ImportedGoal> GoalImporter::results() const
     return m_results;
 }
 
+void GoalImporter::prepare()
+{
+    QMutexLocker locker(&m_mutex);
+    m_results.clear();
+    m_cancelRequested = false;
+}
+
 void GoalImporter::cancel()
 {
     QMutexLocker locker(&m_mutex);
@@ -29,12 +38,6 @@ void GoalImporter::cancel()
 void GoalImporter::parse(const QString &path)
 {
     qDebug() << "[IMPORT] разбор начат в потоке" << QThread::currentThread() << path;
-
-    {
-        QMutexLocker locker(&m_mutex);
-        m_results.clear();
-        m_cancelRequested = false;
-    }
 
     // --- Отказы до чтения: их причина известна сразу ---
     const QFileInfo info(path);
@@ -79,6 +82,18 @@ void GoalImporter::parse(const QString &path)
         const QString line = in.readLine();
         readBytes += line.toUtf8().size() + 1;   // приблизительно, для прогресса
         ++lineNumber;
+        // Проверяем отмену и на комментариях или некорректных строках.
+        if (lineNumber == 1 || lineNumber % 512 == 0) {
+            {
+                QMutexLocker locker(&m_mutex);
+                stop = m_cancelRequested;
+            }
+            if (stop) {
+                qDebug() << "[IMPORT] отмена на строке" << lineNumber;
+                emit finished(accepted, skipped);
+                return;
+            }
+        }
 
         const QString trimmed = line.trimmed();
         if (trimmed.isEmpty() || trimmed.startsWith(QLatin1Char('#')))
@@ -102,21 +117,6 @@ void GoalImporter::parse(const QString &path)
         local.append(goal);
         ++accepted;
 
-        // Раз в 512 строк: отдаём накопленное и проверяем отмену.
-        if (lineNumber % 512 == 0) {
-            {
-                QMutexLocker locker(&m_mutex);
-                m_results.append(local);
-                local.clear();
-                stop = m_cancelRequested;
-            }
-            if (stop) {
-                qDebug() << "[IMPORT] отмена на строке" << lineNumber;
-                emit finished(accepted, skipped);
-                return;
-            }
-        }
-
         if (total > 0) {
             const int percent = int(qMin<qint64>(100, readBytes * 100 / total));
             if (percent != lastPercent) {
@@ -134,11 +134,8 @@ void GoalImporter::parse(const QString &path)
 
     {
         QMutexLocker locker(&m_mutex);
-        m_results.append(local);
-        if (m_cancelRequested) {
-            // Отмена пришла в самом конце: частичный результат отдаём как есть.
-            qDebug() << "[IMPORT] отмена после чтения";
-        }
+        if (!m_cancelRequested)
+            m_results = std::move(local);
     }
 
     emit progressChanged(100);

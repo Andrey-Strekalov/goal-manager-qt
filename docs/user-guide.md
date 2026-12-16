@@ -45,7 +45,7 @@
 ## Загрузить десять демонстрационных целей
 
 1. Сохраните нужные цели через экспорт. Выберите **Файл → Импорт проекта из JSON…**.
-2. В Windows откройте `examples/demo-goals.json` или `share/goal-manager/examples/demo-goals.json` в распакованном каталоге программы (путь зависит от способа упаковки). В установленном пакете Ubuntu укажите `/usr/share/goal-manager/examples/demo-goals.json`. Для запуска из исходников подойдёт [пример из репозитория](../goal-manager/examples/demo-goals.json).
+2. В Windows откройте `share/goal-manager/examples/demo-goals.json` в распакованном каталоге программы. В установленном пакете Ubuntu укажите `/usr/share/goal-manager/examples/demo-goals.json`. Для запуска из исходников подойдёт [пример из репозитория](../goal-manager/examples/demo-goals.json).
 3. Подтвердите замену, очистите поиск и выберите **Все**. Появятся десять целей со шагами. Даты в примере фиксированные, поэтому цвет сроков зависит от дня запуска.
 
 ## Типичные проблемы

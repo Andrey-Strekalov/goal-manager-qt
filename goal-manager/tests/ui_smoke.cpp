@@ -36,6 +36,7 @@ private slots:
         qApp->setApplicationName(app);
         QTemporaryDir settings;
         QVERIFY(settings.isValid());
+        QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings.path());
         QDir data(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
         struct Cleanup { QDir directory; ~Cleanup() { directory.removeRecursively(); } } cleanup{data};
@@ -95,6 +96,12 @@ private slots:
             }
             QCOMPARE(tree->model()->rowCount(goal), 2);
             const auto firstStep = tree->model()->index(0, 0, goal);
+            auto *deleteButton = window.findChild<QPushButton *>(QStringLiteral("btnDelete"));
+            QVERIFY(deleteButton);
+            tree->setCurrentIndex(firstStep);
+            QVERIFY(!deleteButton->isEnabled());
+            tree->setCurrentIndex(goal);
+            QVERIFY(deleteButton->isEnabled());
             QVERIFY(tree->model()->setData(firstStep, Qt::Checked, Qt::CheckStateRole));
             QCOMPARE(tree->model()->index(0, 2).data().toString(), QStringLiteral("50%"));
             search->clear();
