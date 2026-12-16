@@ -5,6 +5,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QSaveFile>
 #include <QStandardPaths>
 #include <QJsonObject>
 #include <QXmlStreamReader>
@@ -69,8 +70,8 @@ IoResult ProjectIO::exportXml(const QList<StoredGoal> &goals, const QString &pat
     QElapsedTimer timer;
     timer.start();
 
-    QFile file(path);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) {
         result.error = QStringLiteral("Не удалось открыть файл для записи: %1")
                            .arg(file.errorString());
         return result;
@@ -101,8 +102,7 @@ IoResult ProjectIO::exportXml(const QList<StoredGoal> &goals, const QString &pat
     writer.writeEndElement();
     writer.writeEndDocument();
 
-    file.close();
-    if (file.error() != QFileDevice::NoError) {
+    if (writer.hasError() || !file.commit()) {
         result.error = QStringLiteral("Запись не завершена: %1").arg(file.errorString());
         return result;
     }
@@ -131,41 +131,47 @@ IoResult ProjectIO::importXml(const QString &path, QList<StoredGoal> *goals)
 
     QList<StoredGoal> loaded;
     QXmlStreamReader reader(&file);
-    StoredGoal current;
-    bool insideGoal = false;
-
-    // Один проход: цель добавляется, когда прочитаны оба поля.
-    while (!reader.atEnd()) {
-        reader.readNext();
-        if (reader.isEndElement() && reader.name() == QLatin1String("goal")) {
-            if (!current.title.isEmpty() && current.deadline.isValid())
-                loaded.append(current);
-            insideGoal = false;
-            continue;
-        }
-        if (!reader.isStartElement())
-            continue;
-
-        const QString name = reader.name().toString();
-        if (name == QLatin1String("goal")) {
-            current = StoredGoal();
-            insideGoal = true;
-        } else if (insideGoal && name == QLatin1String("title")) {
-            current.title = reader.readElementText().trimmed();
-        } else if (insideGoal && name == "step") {
-            const bool done = reader.attributes().value("done") == QLatin1String("1");
-            current.steps.append(QJsonObject{{"title", reader.readElementText()}, {"done", done}});
-        } else if (insideGoal && name == QLatin1String("deadline")) {
-            current.deadline = QDate::fromString(reader.readElementText(), Qt::ISODate);
-        }
-    }
-
-    if (reader.hasError()) {
-        result.error = QStringLiteral("XML повреждён: %1").arg(reader.errorString());
+    if (!reader.readNextStartElement() || reader.name() != QLatin1String("project")
+        || reader.attributes().value(QLatin1String("version")) != QLatin1String("1")) {
+        result.error = QStringLiteral("Неподдерживаемый формат XML проекта");
         return result;
     }
-    if (loaded.isEmpty()) {
-        result.error = QStringLiteral("В файле нет ни одной цели");
+    if (!reader.readNextStartElement() || reader.name() != QLatin1String("goals")) {
+        result.error = QStringLiteral("В XML отсутствует список целей");
+        return result;
+    }
+
+    while (reader.readNextStartElement()) {
+        if (reader.name() != QLatin1String("goal")) {
+            reader.raiseError(QStringLiteral("Ожидался элемент goal"));
+            break;
+        }
+        StoredGoal current;
+        while (reader.readNextStartElement()) {
+            if (reader.name() == QLatin1String("title")) {
+                current.title = reader.readElementText().trimmed();
+            } else if (reader.name() == QLatin1String("step")) {
+                const bool done = reader.attributes().value(QLatin1String("done")) == QLatin1String("1");
+                current.steps.append(QJsonObject{{"title", reader.readElementText()}, {"done", done}});
+            } else if (reader.name() == QLatin1String("deadline")) {
+                current.deadline = QDate::fromString(reader.readElementText(), Qt::ISODate);
+            } else {
+                reader.skipCurrentElement();
+            }
+        }
+        if (current.title.isEmpty() || !current.deadline.isValid()) {
+            reader.raiseError(QStringLiteral("Цель без названия или с некорректной датой"));
+            break;
+        }
+        loaded.append(current);
+    }
+
+    if (!reader.hasError() && reader.readNextStartElement())
+        reader.raiseError(QStringLiteral("Неожиданный элемент после списка целей"));
+    while (!reader.atEnd())
+        reader.readNext();
+    if (reader.hasError()) {
+        result.error = QStringLiteral("XML повреждён: %1").arg(reader.errorString());
         return result;
     }
 

@@ -1,0 +1,11 @@
+Debian 13 x64 / Qt 6.8.2 / CMake 3.31.6 / GCC 14.2
+Internal ctest changing into directory: <build-dir>
+Test project <build-dir>
+    Start 1: goal-manager-core
+1/2 Test #1: goal-manager-core ................   Passed    0.03 sec
+    Start 2: goal-manager-ui-smoke
+2/2 Test #2: goal-manager-ui-smoke ............   Passed    1.32 sec
+
+100% tests passed, 0 tests failed out of 2
+
+Total Test time (real) =   1.35 sec

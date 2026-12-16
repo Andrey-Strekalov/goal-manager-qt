@@ -1,5 +1,6 @@
 #include "goalstorage.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
@@ -95,7 +96,13 @@ bool GoalStorage::load(const QString &path, QList<StoredGoal> *goals, QString *e
 
     QList<StoredGoal> loaded;
     int skipped = 0;
-    const QJsonArray array = root.value(QStringLiteral("goals")).toArray();
+    const QJsonValue valueGoals = root.value(QStringLiteral("goals"));
+    if (!valueGoals.isArray()) {
+        if (error)
+            *error = QStringLiteral("В файле отсутствует массив целей");
+        return false;
+    }
+    const QJsonArray array = valueGoals.toArray();
     for (const QJsonValue &value : array) {
         const QJsonObject object = value.toObject();
         StoredGoal goal;

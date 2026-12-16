@@ -1,0 +1,10 @@
+Windows 11 x64 / Qt 6.11.2 / MinGW GCC 13.1.0 / CMake Release
+CTest run with temporary application data.
+    Start 1: goal-manager-core
+1/2 Test #1: goal-manager-core ................   Passed    0.41 sec
+    Start 2: goal-manager-ui-smoke
+2/2 Test #2: goal-manager-ui-smoke ............   Passed    1.86 sec
+
+100% tests passed, 0 tests failed out of 2
+
+Total Test time (real) =   2.30 sec
