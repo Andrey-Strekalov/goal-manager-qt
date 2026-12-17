@@ -6,6 +6,9 @@
 #include <QDir>
 #include <QFile>
 #include <QLineEdit>
+#include <QMessageBox>
+#include <QSignalBlocker>
+#include <QUdpSocket>
 #include <QPushButton>
 #include <QSettings>
 #include <QStandardPaths>
@@ -15,6 +18,7 @@
 #include <QtTest>
 
 #include "core/goaldatabase.h"
+#include "core/udpsync.h"
 #include "ui/theme.h"
 #include "windows/mainwindow.h"
 
@@ -135,6 +139,86 @@ private slots:
             QVERIFY(tree);
             QCOMPARE(tree->model()->rowCount(), 0);
         }
+    }
+
+    void confirmCloseWithActiveUdp() {
+        QTemporaryDir appData;
+        QVERIFY(appData.isValid());
+#ifdef Q_OS_LINUX
+        qputenv("XDG_DATA_HOME", appData.path().toUtf8());
+#else
+        QStandardPaths::setTestModeEnabled(true);
+#endif
+        qApp->setApplicationName(QStringLiteral("goal-manager-udp-close-")
+                                 + QUuid::createUuid().toString(QUuid::WithoutBraces));
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, appData.path());
+        QDir data(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
+        struct Cleanup { QDir directory; ~Cleanup() { directory.removeRecursively(); } } cleanup{data};
+
+        const auto start = [](UdpSync *sync, QString *error) {
+            QUdpSocket reservation;
+            if (!reservation.bind(QHostAddress::AnyIPv4, quint16(0))) {
+                *error = reservation.errorString();
+                return false;
+            }
+            const quint16 port = reservation.localPort();
+            reservation.close();
+            // The test checks shutdown, not broadcast delivery on the CI network.
+            const QSignalBlocker ignoreBroadcastAlerts(sync);
+            return sync->start(QStringLiteral("Close smoke test"), port, error);
+        };
+
+        {
+            MainWindow window;
+            window.show();
+            auto *sync = window.findChild<UdpSync *>();
+            QVERIFY(sync);
+            // Restricted runners can reject broadcasts while still allowing local UDP sockets.
+            disconnect(sync, SIGNAL(errorOccurred(QString)), &window, nullptr);
+            QString error;
+            QVERIFY2(start(sync, &error), qPrintable(error));
+            QVERIFY(!window.close());
+            auto *prompt = window.findChild<QMessageBox *>(QStringLiteral("udpExitPrompt"));
+            QVERIFY(prompt);
+            QTRY_VERIFY(prompt->isVisible());
+            QVERIFY(!window.close());
+            QCOMPARE(window.findChildren<QMessageBox *>(QStringLiteral("udpExitPrompt")).size(), 1);
+            auto *cancel = prompt->findChild<QPushButton *>(QStringLiteral("udpCancelExit"));
+            QVERIFY(cancel);
+            QCOMPARE(prompt->defaultButton(), cancel);
+            QTest::keyClick(prompt, Qt::Key_Escape);
+            QTRY_VERIFY(!window.findChild<QMessageBox *>(QStringLiteral("udpExitPrompt")));
+            QVERIFY(window.isVisible());
+            QVERIFY(sync->isRunning());
+
+            QVERIFY(!window.close());
+            prompt = window.findChild<QMessageBox *>(QStringLiteral("udpExitPrompt"));
+            QVERIFY(prompt);
+            auto *stopAndExit = prompt->findChild<QPushButton *>(QStringLiteral("udpStopAndExit"));
+            QVERIFY(stopAndExit);
+            stopAndExit->click();
+            QVERIFY(!sync->isRunning());
+            QTRY_VERIFY(!window.isVisible());
+        }
+
+        // Destruction without a close event must also release an active socket safely.
+        quint16 priorPort = 0;
+        {
+            MainWindow window;
+            auto *sync = window.findChild<UdpSync *>();
+            QVERIFY(sync);
+            QUdpSocket reservation;
+            QVERIFY(reservation.bind(QHostAddress::AnyIPv4, quint16(0)));
+            priorPort = reservation.localPort();
+            reservation.close();
+            const QSignalBlocker ignoreBroadcastAlerts(sync);
+            QString error;
+            QVERIFY2(sync->start(QStringLiteral("Destruction smoke test"), priorPort, &error), qPrintable(error));
+        }
+        QUdpSocket reopened;
+        QVERIFY2(reopened.bind(QHostAddress::AnyIPv4, priorPort, QUdpSocket::DontShareAddress),
+                 qPrintable(reopened.errorString()));
     }
 };
 

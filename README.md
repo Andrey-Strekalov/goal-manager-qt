@@ -42,5 +42,3 @@ sudo apt install ./goal-manager_1.0.0_amd64.deb
 CMake от 3.19, компилятор C++17 и Qt от 6.4. [Команды сборки и упаковки](docs/developer-guide.md#сборка) · [Модульные и интеграционные проверки CTest](docs/developer-guide.md#тестирование).
 
 Ручной запуск проверен на Windows 11 и Ubuntu 24.04 (VirtualBox). [Коммиты сборок, результаты проверок и журнал](docs/evidence/verification.md).
-
-Учебный проект: лабораторная работа № 18, вариант № 10 «Менеджер целей».
