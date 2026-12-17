@@ -1,6 +1,8 @@
-﻿#include "holidayclient.h"
+#include "holidayclient.h"
 
 #include <QDebug>
+#include <QMap>
+#include <QSaveFile>
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
@@ -14,7 +16,6 @@
 
 namespace {
 constexpr int kTimeoutMs = 10000;
-constexpr int kMaxHolidays = 5;
 
 QJsonObject parseHolidays(const QByteArray &body, QString *error)
 {
@@ -39,23 +40,23 @@ QJsonObject parseHolidays(const QByteArray &body, QString *error)
         return {};
     }
 
-    QJsonArray items;
-    int taken = 0;
-    for (const QJsonValue &value : array) {
-        if (taken >= kMaxHolidays)
-            break;
-        const QJsonObject object = value.toObject();
-        const QString date = object.value(QStringLiteral("date")).toString();
-        const QString name = object.value(QStringLiteral("localName")).toString();
-        if (date.isEmpty() || name.isEmpty())
+    QMap<QDate, QStringList> calendar;
+    const auto today = QDate::currentDate();
+    for (const auto &value : array) {
+        const auto object = value.toObject();
+        const auto date = QDate::fromString(object.value("date").toString(), Qt::ISODate);
+        const auto name = object.value("localName").toString().trimmed();
+        if (!date.isValid() || date < today || name.isEmpty())
             continue;
-
-        QJsonObject item;
-        item[QStringLiteral("date")] = date;
-        item[QStringLiteral("name")] = name;
-        items.append(item);
-        ++taken;
+        auto &names = calendar[date];
+        if (!names.contains(name))
+            names.append(name);
     }
+
+    QJsonArray items;
+    for (auto day = calendar.cbegin(); day != calendar.cend(); ++day)
+        items.append(QJsonObject{{"date", day.key().toString(Qt::ISODate)},
+                                 {"name", day.value().join(QStringLiteral(" · "))}});
 
     if (items.isEmpty()) {
         if (error)
@@ -153,13 +154,15 @@ void HolidayClient::onFinished(QNetworkReply *reply)
 
 void HolidayClient::saveCache(const QByteArray &body)
 {
-    QFile file(cachePath());
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    QSaveFile file(cachePath());
+    if (!file.open(QIODevice::WriteOnly)) {
         emit logLine(QStringLiteral("[CACHE] не удалось сохранить: %1").arg(file.errorString()));
         return;
     }
-    file.write(body);
-    file.close();
+    if (file.write(body) != body.size() || !file.commit()) {
+        emit logLine(QStringLiteral("[CACHE] не удалось сохранить: %1").arg(file.errorString()));
+        return;
+    }
     emit logLine(QStringLiteral("[CACHE] ответ сохранён: %1 байт").arg(body.size()));
 }
 
@@ -173,7 +176,7 @@ bool HolidayClient::loadCached(QJsonObject *payload, QDateTime *savedAt, QString
     }
 
     QString problem;
-    const QJsonObject parsed = parseHolidays(body, &problem);
+    QJsonObject parsed = parseHolidays(body, &problem);
     if (parsed.isEmpty()) {
         if (error)
             *error = QStringLiteral("Кэш повреждён: %1").arg(problem);
@@ -182,8 +185,10 @@ bool HolidayClient::loadCached(QJsonObject *payload, QDateTime *savedAt, QString
 
     QFile file(cachePath());
     if (file.open(QIODevice::ReadOnly)) {
+        const QDateTime timestamp = file.fileTime(QFileDevice::FileModificationTime);
+        parsed["fetchedAt"] = timestamp.toString(Qt::ISODate);
         if (savedAt)
-            *savedAt = file.fileTime(QFileDevice::FileModificationTime);
+            *savedAt = timestamp;
     }
 
     if (payload)

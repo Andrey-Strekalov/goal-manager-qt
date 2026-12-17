@@ -1,7 +1,9 @@
 cmake_minimum_required(VERSION 3.19)
-project(goal-manager VERSION 1.0.0 LANGUAGES CXX)
+project(goal-manager VERSION 1.0.2 LANGUAGES CXX)
 include(GNUInstallDirs)
-include(CTest)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    include(CTest)
+endif()
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -14,17 +16,20 @@ set(CMAKE_AUTORCC ON)
 set(GOAL_MANAGER_UI_SOURCES
     src/windows/mainwindow.cpp
     src/windows/mainwindow.h
+    src/windows/adddialog.cpp
+    src/windows/editdialog.cpp
+    src/models/itemmodel.cpp
     src/ui/mainwindow.ui
-    src/ui/goaltimelinewidget.cpp
-    src/ui/goaltimelinewidget.h
-    src/ui/loadingspinner.cpp
-    src/ui/loadingspinner.h
-    src/ui/busyoverlay.cpp
-    src/ui/busyoverlay.h
-    src/ui/toastnotification.cpp
-    src/ui/toastnotification.h
-    src/ui/fadedialog.cpp
-    src/ui/fadedialog.h
+    src/widgets/goaltimelinewidget.cpp
+    src/widgets/goaltimelinewidget.h
+    src/widgets/loadingspinner.cpp
+    src/widgets/loadingspinner.h
+    src/widgets/busyoverlay.cpp
+    src/widgets/busyoverlay.h
+    src/widgets/toastnotification.cpp
+    src/widgets/toastnotification.h
+    src/widgets/fadedialog.cpp
+    src/widgets/fadedialog.h
     resources/resources.qrc
     src/core/step.h
     src/core/goal.h
@@ -38,27 +43,28 @@ set(GOAL_MANAGER_UI_SOURCES
     src/core/numericfilter.cpp
     src/core/hoverfilter.h
     src/core/hoverfilter.cpp
-    src/core/goalimporter.h
-    src/core/goalimporter.cpp
-    src/core/goalstorage.h
-    src/core/goalstorage.cpp
-    src/core/goaldatabase.h
-    src/core/goaldatabase.cpp
+    src/threads/goalimporter.h
+    src/threads/goalimporter.cpp
+    src/storage/goalstorage.h
+    src/storage/goalstorage.cpp
+    src/storage/goaldatabase.h
+    src/storage/goaldatabase.cpp
     src/core/logger.h
     src/core/logger.cpp
-    src/core/udpsync.h
-    src/core/udpsync.cpp
-    src/core/holidayclient.h
-    src/core/holidayclient.cpp
-    src/core/projectio.h
-    src/core/projectio.cpp
-    src/ui/filemanagerwidget.h
-    src/ui/filemanagerwidget.cpp
-    src/ui/toolspanel.h
-    src/ui/toolspanel.cpp
+    src/network/udpsync.h
+    src/network/udpsync.cpp
+    src/api/holidayclient.h
+    src/api/holidayclient.cpp
+    src/storage/projectio.h
+    src/storage/projectio.cpp
+    src/widgets/filemanagerwidget.h
+    src/widgets/filemanagerwidget.cpp
+    src/widgets/toolspanel.h
+    src/widgets/toolspanel.cpp
 )
 
 qt_add_executable(goal-manager WIN32 MACOSX_BUNDLE src/main.cpp ${GOAL_MANAGER_UI_SOURCES})
+target_compile_definitions(goal-manager PRIVATE GOAL_MANAGER_VERSION="${PROJECT_VERSION}")
 if(WIN32)
     enable_language(RC)
     target_sources(goal-manager PRIVATE resources/goal-manager.rc)
@@ -79,21 +85,22 @@ target_link_libraries(goal-manager
 if(BUILD_TESTING)
     find_package(Qt6 REQUIRED COMPONENTS Test)
     qt_add_executable(goal-manager-tests
-        tests/core_tests.cpp
+        ../tests/core_tests.cpp
         src/core/goalcalculator.cpp
         src/core/goalvalidator.cpp
-        src/core/goaldatabase.cpp
-        src/core/goalstorage.cpp
-        src/core/projectio.cpp
+        src/storage/goaldatabase.cpp
+        src/storage/goalstorage.cpp
+        src/storage/projectio.cpp
     )
-    target_include_directories(goal-manager-tests PRIVATE src/core)
+    target_include_directories(goal-manager-tests PRIVATE src/core src/storage)
     target_link_libraries(goal-manager-tests PRIVATE Qt::Core Qt::Sql Qt::Test)
     add_test(NAME goal-manager-core COMMAND goal-manager-tests)
 
-    qt_add_executable(goal-manager-ui-smoke tests/ui_smoke.cpp ${GOAL_MANAGER_UI_SOURCES})
+    qt_add_executable(goal-manager-ui-smoke ../tests/ui_smoke.cpp ${GOAL_MANAGER_UI_SOURCES})
     set_property(TARGET goal-manager-ui-smoke PROPERTY
         AUTOUIC_SEARCH_PATHS "${CMAKE_CURRENT_SOURCE_DIR}/src/ui")
     target_include_directories(goal-manager-ui-smoke PRIVATE src)
+    target_compile_definitions(goal-manager-ui-smoke PRIVATE GOAL_MANAGER_VERSION="${PROJECT_VERSION}")
     target_link_libraries(goal-manager-ui-smoke PRIVATE Qt::Widgets Qt::Network Qt::Sql Qt::Test)
     add_test(NAME goal-manager-ui-smoke COMMAND goal-manager-ui-smoke)
     set_tests_properties(goal-manager-ui-smoke PROPERTIES
@@ -144,5 +151,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
     set(CPACK_DEBIAN_PACKAGE_DEPENDS "libqt6sql6-sqlite, qt6-qpa-plugins")
     set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "qt6-wayland")
+    set(CPACK_OUTPUT_CONFIG_FILE "${CMAKE_BINARY_DIR}/CPackConfig.cmake")
+    set(CPACK_SOURCE_OUTPUT_CONFIG_FILE "${CMAKE_BINARY_DIR}/CPackSourceConfig.cmake")
     include(CPack)
 endif()

@@ -10,27 +10,31 @@
 #include <QPainter>
 #include <QJsonObject>
 #include <QSqlQuery>
-#include <QSettings>
+#include <QSignalBlocker>
+#include "../models/itemmodel.h"
+#include "../core/settings.h"
+#include "adddialog.h"
+#include "editdialog.h"
 #include <QApplication>
 #include "../ui/theme.h"
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
-#include "../ui/goaltimelinewidget.h"
-#include "../ui/busyoverlay.h"
-#include "../ui/toastnotification.h"
-#include "../ui/fadedialog.h"
+#include "../widgets/goaltimelinewidget.h"
+#include "../widgets/busyoverlay.h"
+#include "../widgets/toastnotification.h"
+#include "../widgets/fadedialog.h"
 #include "../core/numericfilter.h"
 #include "../core/hoverfilter.h"
-#include "../core/goalimporter.h"
+#include "../threads/goalimporter.h"
 #include "../core/goalcalculator.h"
 #include "../core/goalvalidator.h"
-#include "../core/goalstorage.h"
-#include "../core/goaldatabase.h"
-#include "../core/udpsync.h"
-#include "../core/holidayclient.h"
-#include "../core/projectio.h"
-#include "../ui/filemanagerwidget.h"
-#include "../ui/toolspanel.h"
+#include "../storage/goalstorage.h"
+#include "../storage/goaldatabase.h"
+#include "../network/udpsync.h"
+#include "../api/holidayclient.h"
+#include "../storage/projectio.h"
+#include "../widgets/filemanagerwidget.h"
+#include "../widgets/toolspanel.h"
 #include <QCloseEvent>
 #include <QDebug>
 #include <QFileInfo>
@@ -61,7 +65,9 @@
 #include <QJsonValue>
 #include <QSqlError>
 #include <QStandardPaths>
-#include <QSqlTableModel>
+#include "../storage/goalsqlmodel.h"
+#include <QTableWidget>
+#include <QLocale>
 #include <QShowEvent>
 #include <QSpinBox>
 #include <QTableView>
@@ -73,7 +79,7 @@
 #include <QStyle>
 #include <QLabel>
 #include <QPlainTextEdit>
-#include <QStandardItem>
+#include <QStyledItemDelegate>
 #include <QTextStream>
 #include <QItemSelectionModel>
 
@@ -81,8 +87,51 @@
 #include <functional>
 
 namespace {
-constexpr int StepsRole = Qt::UserRole + 2;
-constexpr int StatusRole = Qt::UserRole + 3;
+constexpr int StepsRole = ItemModel::StepsRole;
+constexpr int StatusRole = ItemModel::StatusRole;
+class StartupWelcome final : public QWidget {
+public:
+    explicit StartupWelcome(QWidget *parent) : QWidget(parent)
+    {
+        setObjectName(QStringLiteral("startupWelcome"));
+        auto *animation = new QVariantAnimation(this);
+        animation->setStartValue(0);
+        animation->setEndValue(2000);
+        animation->setDuration(2000);
+        connect(animation, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
+            elapsed = value.toInt();
+            update();
+        });
+        connect(animation, &QVariantAnimation::finished, this, &QObject::deleteLater);
+        animation->start();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        painter.setOpacity(1.0 - QEasingCurve(QEasingCurve::InOutQuad).valueForProgress(
+            std::clamp((elapsed - 1500) / 500.0, 0.0, 1.0)));
+        painter.fillRect(rect(), palette().base());
+        auto titleFont = font();
+        titleFont.setPixelSize(29);
+        titleFont.setBold(true);
+        painter.setFont(titleFont);
+        painter.setPen(palette().text().color());
+        const int titleHeight = painter.fontMetrics().height();
+        const int top = (height() - 112 - 12 - titleHeight) / 2;
+        const int size = 82 + qRound(26 * QEasingCurve(QEasingCurve::OutCubic).valueForProgress(
+            std::min(elapsed / 500.0, 1.0)));
+        icon.paint(&painter, QRect((width() - size) / 2, top + (112 - size) / 2, size, size));
+        painter.drawText(QRect(0, top + 124, width(), titleHeight),
+                         Qt::AlignCenter, tr("Менеджер целей"));
+    }
+
+private:
+    const QIcon icon{QStringLiteral(":/app/goal-manager.png")};
+    int elapsed = 0;
+};
+
 class GoalFilter : public QSortFilterProxyModel {
 public:
     using QSortFilterProxyModel::QSortFilterProxyModel;
@@ -107,23 +156,39 @@ private:
     int status = 0;
 };
 
-void updateGoalRow(QStandardItem *goal, const QJsonArray &steps) {
-    goal->setData(steps, StepsRole);
-    qsizetype done = 0;
-    for (const auto &step : steps) done += step.toObject()["done"].toBool();
-    const int percent = GoalCalculator::calculateProgress(done, steps.size());
-    const auto date = goal->data(GoalTimelineWidget::DeadlineRole).toDate();
-    const int status = !steps.isEmpty() && done == steps.size() ? 3 :
-                       GoalCalculator::isOverdue(date) ? 2 : 1;
-    goal->setData(status, StatusRole);
-    auto *model = goal->model();
-    model->item(goal->row(), 1)->setText(date.toString("dd.MM.yyyy") +
-        (status == 2 ? QStringLiteral(" · Просрочено") : QString()));
-    auto *progress = model->item(goal->row(), 2);
-    progress->setData(steps.isEmpty() ? -1 : percent, Qt::UserRole);
-    progress->setText(steps.isEmpty() ? QStringLiteral("Нет шагов") :
-                      QString::number(percent) + "%");
-}
+class DeadlineEditor final : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    QWidget *createEditor(QWidget *parent, const QStyleOptionViewItem &, const QModelIndex &) const override
+    {
+        auto *editor = new QDateEdit(parent);
+        editor->setDisplayFormat("dd.MM.yyyy");
+        editor->setCalendarPopup(true);
+        editor->setKeyboardTracking(false);
+        return editor;
+    }
+
+    void setEditorData(QWidget *editor, const QModelIndex &index) const override
+    {
+        auto date = QDate::fromString(index.data(Qt::EditRole).toString(), Qt::ISODate);
+        static_cast<QDateEdit *>(editor)->setDate(date.isValid() ? date : QDate::currentDate());
+    }
+
+    void setModelData(QWidget *editor, QAbstractItemModel *model, const QModelIndex &index) const override
+    {
+        auto *dateEdit = static_cast<QDateEdit *>(editor);
+        if (dateEdit->hasAcceptableInput())
+            model->setData(index, dateEdit->date().toString(Qt::ISODate), Qt::EditRole);
+    }
+
+    QString displayText(const QVariant &value, const QLocale &) const override
+    {
+        const auto date = QDate::fromString(value.toString(), Qt::ISODate);
+        return date.isValid() ? date.toString("dd.MM.yyyy") : value.toString();
+    }
+};
+
 class ProgressDelegate : public QStyledItemDelegate {
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
@@ -153,8 +218,7 @@ MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
     , ui(new Ui::MainWindow)
     , autoSaveTimer(new QTimer(this))
-    , listModel(new QStandardItemModel(this))
-    , itemDelegate(new ItemDelegate(this))
+    , listModel(new ItemModel(this))
     , timeline(nullptr)
     , numericFilter(nullptr)
     , hoverFilter(nullptr)
@@ -162,7 +226,7 @@ MainWindow::MainWindow(QWidget *parent)
     , toast(nullptr)
 {
     ui->setupUi(this);
-    const QSize savedSize = QSettings(QSettings::IniFormat, QSettings::UserScope, "GoalManager", "GoalManager").value("normalWindowSize").toSize();
+    const QSize savedSize = Settings::windowSize();
     if (savedSize.isValid() && !savedSize.isEmpty())
         resize(savedSize);
 
@@ -197,7 +261,7 @@ MainWindow::MainWindow(QWidget *parent)
         QMessageBox::warning(this, QStringLiteral("База данных"), dbProblem);
         statusBar()->showMessage(dbProblem, 5000);
     } else {
-        m_goalsModel = new QSqlTableModel(this, m_db->connection());
+        m_goalsModel = new GoalSqlModel(this, m_db->connection());
         m_goalsModel->setTable(QStringLiteral("goals"));
         m_goalsModel->setEditStrategy(QSqlTableModel::OnManualSubmit);
         m_goalsModel->setHeaderData(1, Qt::Horizontal, QStringLiteral("Цель"));
@@ -215,7 +279,10 @@ MainWindow::MainWindow(QWidget *parent)
                     { QStringLiteral("Изучить Qt"), QDate::currentDate().addDays(7) },
                     { QStringLiteral("Сделать сквозной проект"),
                       QDate::currentDate().addDays(14) },
-                    { QStringLiteral("Сдать экзамен"), QDate::currentDate().addDays(21) }
+                    { QStringLiteral("Сдать экзамен"), QDate::currentDate().addDays(21) },
+                    { QStringLiteral("Подготовить портфолио"), QDate::currentDate().addDays(28) },
+                    { QStringLiteral("Разобрать учебные материалы"), QDate::currentDate().addDays(3) },
+                    { QStringLiteral("Проверить срок подачи заявки"), QDate::currentDate().addDays(1) }
                 };
             }
             if (!m_db->replaceAll(initial, &problem))
@@ -240,6 +307,8 @@ MainWindow::MainWindow(QWidget *parent)
 
         m_dbView = new QTableView(panel);
         m_dbView->setModel(m_goalsModel);
+        m_dbView->setObjectName("databaseGoals");
+        m_dbView->setItemDelegateForColumn(m_goalsModel->fieldIndex("deadline"), new DeadlineEditor(m_dbView));
         m_dbView->setSelectionBehavior(QAbstractItemView::SelectRows);
         m_dbView->setSelectionMode(QAbstractItemView::ExtendedSelection);
         m_dbView->hideColumn(0);
@@ -279,6 +348,13 @@ MainWindow::MainWindow(QWidget *parent)
     scroll->setWidgetResizable(true);
     scroll->setWidget(timeline);
     ui->timelineHostLayout->addWidget(scroll);
+    auto *legend = new QLabel(ui->timelineHost);
+    legend->setTextFormat(Qt::RichText);
+    legend->setWordWrap(true);
+    legend->setText(tr("<span style='color:#258450'>●</span> 4 дня и больше &nbsp;&nbsp; "
+                       "<span style='color:#EDBA30'>●</span> 2–3 дня &nbsp;&nbsp; "
+                       "<span style='color:#C53536'>●</span> до 1 дня или просрочено"));
+    ui->timelineHostLayout->insertWidget(0, legend);
     ui->timelineCardLayout->setStretch(1,1);
 
     connect(autoSaveTimer, &QTimer::timeout, this, &MainWindow::saveData);
@@ -288,6 +364,8 @@ MainWindow::MainWindow(QWidget *parent)
     goalFilter->setSourceModel(listModel);
     goalFilter->setFilterCaseSensitivity(Qt::CaseInsensitive);
     ui->listViewGoals->setModel(goalFilter);
+    ui->listViewGoals->setAnimated(true);
+    ui->listViewGoals->setSelectionMode(QAbstractItemView::SingleSelection);
     connect(ui->goalSearch, &QLineEdit::textChanged,
             goalFilter, &QSortFilterProxyModel::setFilterFixedString);
     connect(ui->btnNewGoal, &QPushButton::clicked, this, &MainWindow::newGoalEntry);
@@ -365,7 +443,7 @@ MainWindow::MainWindow(QWidget *parent)
     };
     connect(ui->listViewGoals->selectionModel(), &QItemSelectionModel::currentChanged,
             this, updateSelection);
-    connect(listModel, &QStandardItemModel::dataChanged, this, updateSelection);
+    connect(listModel, &QAbstractItemModel::dataChanged, this, updateSelection);
     connect(timeline, &GoalTimelineWidget::goalSelected, this, [this, goalFilter](int row) {
         const QModelIndex source = listModel->index(row, 0);
         if (!goalFilter->mapFromSource(source).isValid())
@@ -454,61 +532,59 @@ MainWindow::MainWindow(QWidget *parent)
         }
     });
 
-    auto selectedGoal = [this,goalFilter]() -> QStandardItem * {
-        auto idx = goalFilter->mapToSource(ui->listViewGoals->currentIndex());
-        if (idx.parent().isValid()) idx = idx.parent();
-        return listModel->itemFromIndex(idx.siblingAtColumn(0));
+    const auto selectedGoal = [this, goalFilter] {
+        const auto current = goalFilter->mapToSource(ui->listViewGoals->currentIndex());
+        return current.parent().isValid() ? current.parent() : current.siblingAtColumn(0);
     };
-    auto storeSteps = [this](QStandardItem *goal, const QJsonArray &steps) {
+    const auto storeSteps = [this](const QModelIndex &goal, const QJsonArray &steps) {
         QSqlQuery query(m_db->connection());
         query.prepare("UPDATE goals SET steps=? WHERE title=?");
         query.addBindValue(QString::fromUtf8(QJsonDocument(steps).toJson(QJsonDocument::Compact)));
-        query.addBindValue(goal->text());
-        if (!query.exec() || query.numRowsAffected()!=1) {
-            QMessageBox::warning(this,tr("Сохранение шагов"),tr("Не удалось обновить цель в базе данных."));
+        query.addBindValue(goal.data().toString());
+        if (!query.exec() || query.numRowsAffected() != 1) {
+            QMessageBox::warning(this, tr("Сохранение шагов"), tr("Не удалось обновить цель в базе данных."));
             return false;
         }
-        updateGoalRow(goal,steps);
+        listModel->updateSteps(goal.row(), steps);
         return true;
     };
-    auto *addStep = this->addAction(tr("Добавить шаг"),this,[this,selectedGoal,storeSteps,goalFilter]{
-        auto *goal = selectedGoal();
-        if (!goal) return;
+    auto *addStep = addAction(tr("Добавить шаг"), this, [this, selectedGoal, storeSteps, goalFilter] {
+        const QPersistentModelIndex goal = selectedGoal();
+        if (!goal.isValid())
+            return;
         bool ok;
-        auto title = QInputDialog::getText(this,tr("Добавить шаг"),tr("Название шага"),QLineEdit::Normal,{},&ok).trimmed();
-        if (!ok || title.isEmpty()) return;
-        auto steps = goal->data(StepsRole).toJsonArray();
-        steps.append(QJsonObject{{"title",title},{"done",false}});
-        if (!storeSteps(goal,steps)) return;
-        auto *step = new QStandardItem(title);
-        step->setCheckable(true);
-        goal->appendRow(step);
-        ui->listViewGoals->expand(goalFilter->mapFromSource(goal->index()));
+        const auto title = QInputDialog::getText(this, tr("Добавить шаг"), tr("Название шага"),
+                                              QLineEdit::Normal, {}, &ok).trimmed();
+        if (!ok || title.isEmpty() || !goal.isValid())
+            return;
+        auto steps = goal.data(StepsRole).toJsonArray();
+        steps.append(QJsonObject{{"title", title}, {"done", false}});
+        if (storeSteps(goal, steps))
+            ui->listViewGoals->expand(goalFilter->mapFromSource(goal));
     });
-    auto *removeGoal = this->addAction(tr("Удалить цель"),this,[this,selectedGoal,goalFilter]{
-        if (auto *goal = selectedGoal()) {
-            ui->listViewGoals->setCurrentIndex(goalFilter->mapFromSource(goal->index()));
-            ui->btnDelete->click();
-        }
-    });
+    auto *removeGoal = new QAction(tr("Удалить цель"), ui->listViewGoals);
     removeGoal->setShortcut(QKeySequence("Ctrl+D"));
-    const auto enableActions = [selectedGoal,addStep,removeGoal] {
-        addStep->setEnabled(selectedGoal()!=nullptr);
-        removeGoal->setEnabled(selectedGoal()!=nullptr);
+    removeGoal->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+    ui->listViewGoals->addAction(removeGoal);
+    connect(removeGoal, &QAction::triggered, this, [this] { ui->btnDelete->click(); });
+    const auto enableActions = [this, selectedGoal, addStep, removeGoal] {
+        addStep->setEnabled(selectedGoal().isValid());
+        const auto current = ui->listViewGoals->currentIndex();
+        removeGoal->setEnabled(current.isValid() && !current.parent().isValid());
     };
-    connect(ui->listViewGoals->selectionModel(),&QItemSelectionModel::currentChanged,this,enableActions);
+    connect(ui->listViewGoals->selectionModel(), &QItemSelectionModel::currentChanged,
+            this, enableActions);
+    connect(listModel, &QAbstractItemModel::modelReset, this, enableActions);
     enableActions();
-    connect(listModel,&QStandardItemModel::itemChanged,this,[storeSteps](QStandardItem *step){
-        auto *goal = step->parent();
-        if (!goal) return;
-        auto steps = goal->data(StepsRole).toJsonArray();
-        if (step->row() >= steps.size()) return;
-        auto obj = steps[step->row()].toObject();
-        const bool done = step->checkState()==Qt::Checked;
-        if (obj["done"].toBool()==done) return;
-        obj["done"]=done;
-        steps[step->row()]=obj;
-        if (!storeSteps(goal,steps)) step->setCheckState(done ? Qt::Unchecked : Qt::Checked);
+    connect(listModel, &ItemModel::stepToggled, this, [this, storeSteps](int goalRow, int stepRow, bool completed) {
+        const auto goal = listModel->index(goalRow, 0);
+        auto steps = goal.data(StepsRole).toJsonArray();
+        auto step = steps.at(stepRow).toObject();
+        if (step.value("done").toBool() == completed)
+            return;
+        step["done"] = completed;
+        steps[stepRow] = step;
+        storeSteps(goal, steps);
     });
     auto *viewMenu = menuBar()->addMenu(tr("Вид"));
     auto *dark = viewMenu->addAction(tr("Тёмная тема"));
@@ -516,11 +592,9 @@ MainWindow::MainWindow(QWidget *parent)
     const auto applyTheme = [](bool enabled) {
         qApp->setPalette(appPalette(enabled));
         qApp->setStyleSheet(appStyleSheet(enabled));
-        QSettings(QSettings::defaultFormat(), QSettings::UserScope, "GoalManager", "GoalManager")
-            .setValue("dark",enabled);
+        Settings::setDarkTheme(enabled);
     };
-    dark->setChecked(QSettings(QSettings::defaultFormat(), QSettings::UserScope, "GoalManager", "GoalManager")
-                         .value("dark",false).toBool());
+    dark->setChecked(Settings::darkTheme());
     applyTheme(dark->isChecked());
     connect(dark,&QAction::toggled,this,applyTheme);
     auto *statusButtons = new QButtonGroup(this);
@@ -574,33 +648,17 @@ MainWindow::MainWindow(QWidget *parent)
         QMenu menu(this);
         menu.addAction(addStep);
         menu.addAction(tr("Редактировать цель"),this,[this,selectedGoal]{
-            auto *goal = selectedGoal();
-            if (!goal) return;
-            QDialog dialog(this);
-            dialog.setWindowTitle(tr("Редактировать цель"));
-            QFormLayout form(&dialog);
-            QLineEdit title(goal->text());
-            title.setMaxLength(200);
-            QDateEdit due(goal->data(GoalTimelineWidget::DeadlineRole).toDate());
-            due.setCalendarPopup(true);
-            form.addRow(tr("Название"),&title);
-            form.addRow(tr("Срок"),&due);
-            QDialogButtonBox buttons(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
-            form.addRow(&buttons);
-            connect(&buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
-            connect(&buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
-            if (dialog.exec() != QDialog::Accepted)
+            const QPersistentModelIndex goal = selectedGoal();
+            if (!goal.isValid())
                 return;
-            const auto validation = GoalValidator::validateGoal(title.text(), due.date(), true);
-            if (!validation.first) {
-                QMessageBox::warning(this, tr("Редактирование"), validation.second);
+            EditDialog dialog(goal.data().toString(), goal.data(ItemModel::DeadlineRole).toDate(), this);
+            if (dialog.exec() != QDialog::Accepted || !goal.isValid())
                 return;
-            }
             QSqlQuery query(m_db->connection());
             query.prepare("UPDATE goals SET title=?, deadline=? WHERE title=?");
-            query.addBindValue(title.text().trimmed());
-            query.addBindValue(due.date().toString(Qt::ISODate));
-            query.addBindValue(goal->text());
+            query.addBindValue(dialog.title());
+            query.addBindValue(dialog.deadline().toString(Qt::ISODate));
+            query.addBindValue(goal.data().toString());
             if (!query.exec()) QMessageBox::warning(this,tr("Редактирование"),query.lastError().text());
             else reloadGoalsFromDatabase();
         });
@@ -679,20 +737,7 @@ void MainWindow::reloadGoalsFromDatabase()
         return;
     }
 
-    listModel->setHorizontalHeaderLabels({tr("ЦЕЛЬ"),tr("СРОК"),tr("ПРОГРЕСС")});
-    listModel->removeRows(0, listModel->rowCount());
-    for (const StoredGoal &goal : goals) {
-        auto *item = new QStandardItem(goal.title);
-        item->setData(goal.deadline, GoalTimelineWidget::DeadlineRole);
-        listModel->appendRow({item,new QStandardItem,new QStandardItem});
-        for (const auto &value : goal.steps) {
-            auto *step = new QStandardItem(value.toObject()["title"].toString());
-            step->setCheckable(true);
-            step->setCheckState(value.toObject()["done"].toBool() ? Qt::Checked : Qt::Unchecked);
-            item->appendRow(step);
-        }
-        updateGoalRow(item, goal.steps);
-    }
+    listModel->replaceGoals(goals);
 
     // Панель таблицы перечитывает базу: она обязана показывать то же, что список.
     m_goalsModel->select();
@@ -749,6 +794,8 @@ void MainWindow::finishSaving(const QString &message)
 void MainWindow::resizeEvent(QResizeEvent *event)
 {
     QMainWindow::resizeEvent(event);
+    if (auto *welcome = findChild<QWidget *>(QStringLiteral("startupWelcome"), Qt::FindDirectChildrenOnly))
+        welcome->setGeometry(rect());
     emit windowWidthChanged();
     if (busyOverlay && ui->centralwidget)
         busyOverlay->setGeometry(ui->centralwidget->rect());
@@ -770,18 +817,21 @@ void MainWindow::showEvent(QShowEvent *event)
         return;
     m_fadeInDone = true;
 
-    // Плавное появление окна: свойство окна верхнего уровня.
-    setWindowOpacity(0.0);
-    auto *animation = new QPropertyAnimation(this, "windowOpacity", this);
-    animation->setDuration(320);
-    animation->setStartValue(0.0);
-    animation->setEndValue(1.0);
-    animation->setEasingCurve(QEasingCurve::InOutQuad);
-    animation->start(QAbstractAnimation::DeleteWhenStopped);
+    QTimer::singleShot(0, this, [this] {
+        auto *welcome = new StartupWelcome(this);
+        welcome->setGeometry(rect());
+        welcome->raise();
+        welcome->show();
+    });
 }
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
+    if (m_importWriting) {
+        event->ignore();
+        statusBar()->showMessage(tr("Дождитесь сохранения импортированных целей"), 5000);
+        return;
+    }
     if (!m_closing && m_sync && m_sync->isRunning()) {
         event->ignore();
         if (m_udpExitPromptOpen)
@@ -822,7 +872,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
     // normalGeometry хранит размер обычного окна и при закрытии в развёрнутом виде.
     const QSize normalSize = normalGeometry().size();
     if (!normalSize.isEmpty())
-        QSettings(QSettings::IniFormat, QSettings::UserScope, "GoalManager", "GoalManager").setValue("normalWindowSize", normalSize);
+        Settings::setWindowSize(normalSize);
     m_closing = true;
     event->ignore();
 
@@ -840,8 +890,10 @@ void MainWindow::closeEvent(QCloseEvent *event)
 
 void MainWindow::showAbout()
 {
-    FadeDialog dialog(this);
-    dialog.showAnimated();
+    auto *dialog = new FadeDialog(this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowModality(Qt::WindowModal);
+    dialog->showAnimated();
 }
 
 void MainWindow::ensureImportThread()
@@ -876,7 +928,9 @@ void MainWindow::shutdownImportThread()
         if (m_importer)
             m_importer->cancel();             // потокобезопасный прямой вызов
         m_importThread->quit();
-        if (!m_importThread->wait(3000)) {
+        if (m_importWriting) {
+            m_importThread->wait();
+        } else if (!m_importThread->wait(3000)) {
             qWarning() << "[IMPORT] поток не завершился за 3 с, применяем terminate";
             m_importThread->terminate();
             m_importThread->wait();
@@ -911,7 +965,7 @@ void MainWindow::importGoals()
 
 void MainWindow::cancelImport()
 {
-    if (m_importer && m_progressBar->isVisible()) {
+    if (m_importer && m_progressBar->isVisible() && !m_importWriting) {
         m_importCanceled = true;
         m_importer->cancel();
         statusBar()->showMessage(QStringLiteral("Отменяем импорт…"));
@@ -928,41 +982,58 @@ void MainWindow::onImportProgress(int percent)
 
 void MainWindow::onImportFinished(int accepted, int skipped)
 {
-    m_progressBar->hide();
-
     if (m_importCanceled) {
-        statusBar()->showMessage(QStringLiteral("Импорт отменён. Данные не изменены."), 5000);
-        qInfo() << "[IMPORT] отменён без записи";
+        m_progressBar->hide();
+        statusBar()->showMessage(tr("Импорт отменён. Данные не изменены."), 5000);
         return;
     }
-    if (!m_importer || !m_db) {
-        onImportFailed(QStringLiteral("Импорт не выполнен: база данных недоступна."));
+    if (!m_importer || !m_goalsModel) {
+        onImportFailed(tr("Импорт не выполнен: база данных недоступна."));
+        return;
+    }
+    if (m_goalsModel->isDirty() && !m_goalsModel->submitAll()) {
+        onImportFailed(m_goalsModel->lastError().text());
         return;
     }
 
-    {
-        const QList<ImportedGoal> imported = m_importer->results();
+    m_importWriting = true;
+    setEnabled(false);
+    m_progressBar->setRange(0, 0);
+    statusBar()->showMessage(tr("Импорт: запись в базу…"));
+    auto *importer = m_importer;
+    const auto path = m_db->path();
+    // Qt SQL requires each connection to be opened and used in its own thread.
+    QMetaObject::invokeMethod(importer, [this, importer, path, accepted, skipped] {
         QList<StoredGoal> goals;
-        for (const ImportedGoal &goal : imported) {
-            StoredGoal item;
-            item.title = goal.title;
-            item.deadline = goal.deadline;
-            goals.append(item);
-        }
+        const auto imported = importer->results();
+        goals.reserve(imported.size());
+        for (const auto &goal : imported)
+            goals.append({goal.title, goal.deadline, {}});
 
-        // Пакет уходит в базу одной транзакцией, затем список перечитывается.
-        QString problem;
-        if (!goals.isEmpty() && !m_db->bulkInsert(goals, &problem)) {
-            onImportFailed(QStringLiteral("Импорт не выполнен: %1").arg(problem));
-            return;
-        }
-        reloadGoalsFromDatabase();
-    }
-
-    const QString message = QStringLiteral("Импорт завершён: добавлено %1, пропущено %2")
-                                .arg(accepted).arg(skipped);
-    statusBar()->showMessage(message, 5000);
-    toast->showMessage(message);
+        QString error;
+        GoalDatabase writer(QStringLiteral("goal-import-writer"), path);
+        const bool saved = writer.open(&error) && (goals.isEmpty() || writer.bulkInsert(goals, &error));
+        auto snapshot = saved ? writer.allGoals(&error) : QList<StoredGoal>{};
+        QMetaObject::invokeMethod(this, [this, accepted, skipped, saved, error, snapshot = std::move(snapshot)]() mutable {
+            m_importWriting = false;
+            setEnabled(true);
+            m_progressBar->setRange(0, 100);
+            m_progressBar->hide();
+            if (!saved) {
+                onImportFailed(tr("Импорт не выполнен: %1").arg(error));
+                return;
+            }
+            if (!error.isEmpty()) {
+                statusBar()->showMessage(tr("Цели записаны, список не удалось обновить: %1").arg(error), 5000);
+                return;
+            }
+            listModel->replaceGoals(std::move(snapshot));
+            m_goalsModel->select();
+            const auto message = tr("Импорт завершён: добавлено %1, пропущено %2").arg(accepted).arg(skipped);
+            statusBar()->showMessage(message, 5000);
+            toast->showMessage(message);
+        }, Qt::QueuedConnection);
+    }, Qt::QueuedConnection);
 }
 
 void MainWindow::onImportFailed(const QString &message)
@@ -979,39 +1050,9 @@ void MainWindow::onImportFailed(const QString &message)
 
 void MainWindow::newGoalEntry()
 {
-    QDialog dialog(this);
-    dialog.setWindowTitle(tr("Новая цель"));
-    dialog.resize(510,290);
-    QFormLayout form(&dialog);
-    form.setContentsMargins(26,22,26,22);
-    form.setVerticalSpacing(12);
-    form.setRowWrapPolicy(QFormLayout::WrapAllRows);
-    form.setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-    auto *heading = new QLabel(tr("Новая цель"),&dialog);
-    heading->setObjectName("dialogTitle");
-    form.addRow(heading);
-    QLineEdit title;
-    title.setMaxLength(200);
-    QDateEdit deadline(QDate::currentDate().addDays(7));
-    deadline.setCalendarPopup(true);
-    deadline.setMinimumDate(QDate::currentDate());
-    deadline.calendarWidget()->setMinimumSize(330,260);
-    deadline.setDisplayFormat("dd.MM.yyyy");
-    title.setPlaceholderText(tr("Название цели"));
-    form.addRow(tr("Название"), &title);
-    form.addRow(tr("Срок"), &deadline);
-    QDialogButtonBox buttons(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
-    buttons.button(QDialogButtonBox::Ok)->setText(tr("Создать цель"));
-    buttons.button(QDialogButtonBox::Ok)->setObjectName("primaryAction");
-    buttons.button(QDialogButtonBox::Cancel)->setText(tr("Отмена"));
-    buttons.button(QDialogButtonBox::Ok)->setEnabled(false);
-    connect(&title,&QLineEdit::textChanged,&dialog,[&](const QString &text){
-        buttons.button(QDialogButtonBox::Ok)->setEnabled(!text.trimmed().isEmpty());
-    });
-    form.addRow(&buttons);
-    connect(&buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
-    connect(&buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
-    if (dialog.exec() == QDialog::Accepted) addGoal(title.text().trimmed(), deadline.date());
+    AddDialog dialog(this);
+    if (dialog.exec() == QDialog::Accepted)
+        addGoal(dialog.title(), dialog.deadline());
 }
 
 void MainWindow::findGoal()
@@ -1360,9 +1401,21 @@ void MainWindow::setupHolidayPanel()
     auto *layout = new QVBoxLayout(panel);
     layout->setContentsMargins(0, 0, 0, 0);
 
-    m_holidayView = new QPlainTextEdit(panel);
-    m_holidayView->setReadOnly(true);
-    m_holidayView->setPlaceholderText(QStringLiteral("Нажмите «Обновить»"));
+    auto *caption = new QLabel(tr("Праздники России"), panel);
+    caption->setObjectName("holidayTitle");
+    layout->addWidget(caption);
+    m_holidayView = new QTableWidget(0, 2, panel);
+    m_holidayView->setObjectName("holidayCalendar");
+    m_holidayView->setHorizontalHeaderLabels({tr("ДАТА"), tr("ПРАЗДНИК")});
+    m_holidayView->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    m_holidayView->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+    m_holidayView->verticalHeader()->hide();
+    m_holidayView->verticalHeader()->setDefaultSectionSize(46);
+    m_holidayView->setAlternatingRowColors(true);
+    m_holidayView->setShowGrid(false);
+    m_holidayView->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_holidayView->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_holidayView->setWordWrap(true);
     layout->addWidget(m_holidayView, 1);
 
     m_holidaySource = new QLabel(QStringLiteral("Данные не загружены"), panel);
@@ -1397,24 +1450,28 @@ void MainWindow::refreshHolidays()
 void MainWindow::displayHolidays(const QJsonObject &payload, bool fromCache)
 {
     const QJsonArray items = payload.value(QStringLiteral("items")).toArray();
-    QString text;
-    for (const QJsonValue &value : items) {
-        const QJsonObject item = value.toObject();
-        const QDate date = QDate::fromString(item.value(QStringLiteral("date")).toString(),
-                                             Qt::ISODate);
-        text += QStringLiteral("%1 — %2\n")
-                    .arg(date.toString(QStringLiteral("dd.MM.yyyy")),
-                         item.value(QStringLiteral("name")).toString());
+    m_holidayView->setRowCount(items.size());
+    const QLocale russian(QLocale::Russian, QLocale::Russia);
+    for (int row = 0; row < items.size(); ++row) {
+        const auto item = items.at(row).toObject();
+        const auto date = QDate::fromString(item.value("date").toString(), Qt::ISODate);
+        auto *day = new QTableWidgetItem(russian.toString(date, QStringLiteral("dd MMM yyyy")));
+        auto font = day->font();
+        font.setBold(true);
+        day->setFont(font);
+        auto *name = new QTableWidgetItem(item.value("name").toString());
+        name->setToolTip(name->text());
+        m_holidayView->setItem(row, 0, day);
+        m_holidayView->setItem(row, 1, name);
     }
-    m_holidayView->setPlainText(text.trimmed());
 
     const QString fetched = QDateTime::fromString(
                                 payload.value(QStringLiteral("fetchedAt")).toString(),
                                 Qt::ISODate)
                                 .toString(QStringLiteral("dd.MM.yyyy HH:mm"));
     m_holidaySource->setText(fromCache
-        ? QStringLiteral("Источник: кэш (данные от %1)").arg(fetched)
-        : QStringLiteral("Источник: сеть (получено %1)").arg(fetched));
+        ? tr("Nager.Date · кэш от %1 · %2 дат").arg(fetched).arg(items.size())
+        : tr("Nager.Date · обновлено %1 · %2 дат").arg(fetched).arg(items.size()));
 }
 
 void MainWindow::onHolidaysReceived(const QJsonObject &payload, bool fromCache)
@@ -1446,16 +1503,7 @@ void MainWindow::onHolidaysFailed(const QString &message)
 
 QList<StoredGoal> MainWindow::currentGoals() const
 {
-    QList<StoredGoal> goals;
-    for (int row = 0; row < listModel->rowCount(); ++row) {
-        const QModelIndex index = listModel->index(row, 0);
-        StoredGoal goal;
-        goal.steps = index.data(StepsRole).toJsonArray();
-        goal.title = index.data(Qt::DisplayRole).toString();
-        goal.deadline = index.data(GoalTimelineWidget::DeadlineRole).toDate();
-        goals.append(goal);
-    }
-    return goals;
+    return listModel->goals();
 }
 
 void MainWindow::replaceProjectData(const QList<StoredGoal> &goals, const QString &source)

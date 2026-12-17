@@ -120,12 +120,12 @@ QDate GoalTimelineWidget::rangeEnd() const
     return end;
 }
 
-QColor GoalTimelineWidget::colorForDeadline(const QDate &deadline) const
+QColor GoalTimelineWidget::colorForDeadline(const QDate &deadline, const QDate &today)
 {
     if (!deadline.isValid())
         return QColor("#95a5a6");
 
-    const int daysLeft = QDate::currentDate().daysTo(deadline);
+    const qint64 daysLeft = today.daysTo(deadline);
     if (daysLeft <= 1)
         return QColor("#C53536");
     if (daysLeft <= 3)
@@ -229,7 +229,7 @@ void GoalTimelineWidget::paintEvent(QPaintEvent *)
                              : plot.right();
         const QRectF bar(qMin(from,to), barTop, qMax<qreal>(4.0, qAbs(to - from)), kBarHeight);
 
-        QColor color = colorForDeadline(deadline);
+        QColor color = colorForDeadline(deadline, QDate::currentDate());
         if (row == m_hoverRow && row != m_selectedRow)
             color = color.lighter(112);
         if (row == m_selectedRow)

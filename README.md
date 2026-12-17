@@ -4,27 +4,27 @@
 
 **[Руководство пользователя](docs/user-guide.md)** · **[Руководство разработчика](docs/developer-guide.md)** · **[История версий](CHANGELOG.md)** · **[Проверки выпуска](docs/evidence/verification.md)**
 
-![Менеджер целей в Windows: список целей, шаги и прогресс](docs/images/windows-11-live.png)
+![Менеджер целей в Windows 11](docs/screenshots/windows-1.0.2.png)
 
-*Живой запуск на Windows 11. [Скриншот Ubuntu 24.04](docs/images/ubuntu-24.04-live.png).*
+*Версия 1.0.2 в Windows 11. [Снимок опубликованного релиза в Ubuntu 24.04](docs/screenshots/ubuntu-24.04-live.png).*
 
 ## Установка и первый запуск
 
-Готовые сборки публикуются в [GitHub Releases](https://github.com/Andrey-Strekalov/goal-manager-qt/releases) в разделе **Assets**. Файлы **Source code (zip)** и **Source code (tar.gz)** содержат исходники, а не готовую программу. Если дистрибутивы ещё не опубликованы, возьмите их из [GitHub Actions](https://github.com/Andrey-Strekalov/goal-manager-qt/actions/workflows/release-check.yml) или [соберите из исходников](docs/developer-guide.md#сборка).
+Локальный комплект версии **1.0.2** содержит ZIP в `dist/windows/` и пакет DEB в `dist/linux/`. Каталог `dist/` игнорируется Git, поэтому после клонирования [соберите дистрибутивы из исходников](docs/developer-guide.md#сборка) или загрузите опубликованный выпуск из раздела **Assets** на странице [GitHub Releases](https://github.com/Andrey-Strekalov/goal-manager-qt/releases). Для опубликованной версии используйте имена файлов и номер версии из её Assets.
 
 ### Windows x64
 
-1. Скачайте и полностью распакуйте `GoalManager-Windows-x64.zip` в отдельную папку.
+1. Скачайте и полностью распакуйте `GoalManager-1.0.2-Windows-x64.zip` в отдельную папку.
 2. Запустите `GoalManager-Windows-x64/bin/goal-manager.exe`. Не переносите EXE отдельно от остальных файлов архива.
 3. Это переносимая сборка: она не создаёт ярлык в меню «Пуск». При желании создайте ярлык на EXE вручную.
 
 ### Ubuntu 24.04 x64
 
-Скачайте `goal-manager_1.0.0_amd64.deb`. В терминале из каталога с пакетом выполните:
+Скачайте `goal-manager_1.0.2_amd64.deb`. В терминале из каталога с пакетом выполните:
 
 ```bash
 sudo apt update
-sudo apt install ./goal-manager_1.0.0_amd64.deb
+sudo apt install ./goal-manager_1.0.2_amd64.deb
 ```
 
 Откройте **Менеджер целей** из меню приложений или выполните `goal-manager` в графическом сеансе. См. также [переустановку и удаление](docs/user-guide.md#обновление-и-удаление-в-ubuntu).
@@ -41,4 +41,4 @@ sudo apt install ./goal-manager_1.0.0_amd64.deb
 
 CMake от 3.19, компилятор C++17 и Qt от 6.4. [Команды сборки и упаковки](docs/developer-guide.md#сборка) · [Модульные и интеграционные проверки CTest](docs/developer-guide.md#тестирование).
 
-Ручной запуск проверен на Windows 11 и Ubuntu 24.04 (VirtualBox). [Коммиты сборок, результаты проверок и журнал](docs/evidence/verification.md).
+Версия 1.0.2 запущена на Windows 11 из ZIP и на Ubuntu 24.04 в WSL из распакованного DEB. [Результаты проверок и журнал](docs/evidence/verification.md).

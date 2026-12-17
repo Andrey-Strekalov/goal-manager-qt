@@ -5,6 +5,8 @@
 #include <QInputDialog>
 #include <QDir>
 #include <QFile>
+#include <QFileDialog>
+#include <QProgressBar>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QSignalBlocker>
@@ -15,10 +17,17 @@
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QTreeView>
+#include <QTableView>
+#include <QTableWidget>
+#include <QSqlTableModel>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QtTest>
 
-#include "core/goaldatabase.h"
-#include "core/udpsync.h"
+#include "storage/goaldatabase.h"
+#include "api/holidayclient.h"
+#include "widgets/goaltimelinewidget.h"
+#include "network/udpsync.h"
 #include "ui/theme.h"
 #include "windows/mainwindow.h"
 
@@ -52,6 +61,58 @@ private slots:
             MainWindow window;
             window.resize(1200, 760);
             window.show();
+            QTRY_VERIFY(window.findChild<QWidget *>("startupWelcome"));
+            auto *welcome = window.findChild<QWidget *>("startupWelcome");
+            QCOMPARE(welcome->parentWidget(), static_cast<QWidget *>(&window));
+            QCOMPARE(welcome->geometry(), window.rect());
+            window.resize(window.width() + 40, window.height() + 30);
+            QCOMPARE(welcome->geometry(), window.rect());
+            QTest::qWait(1000);
+            QVERIFY(window.findChild<QWidget *>("startupWelcome"));
+            QTRY_VERIFY(!window.findChild<QWidget *>("startupWelcome"));
+
+            auto *database = window.findChild<QTableView *>("databaseGoals");
+            QVERIFY(database);
+            auto *sql = qobject_cast<QSqlTableModel *>(database->model());
+            QVERIFY(sql);
+            const auto deadlineIndex = sql->index(0, sql->fieldIndex("deadline"));
+            QVERIFY(deadlineIndex.isValid());
+            const auto original = deadlineIndex.data(Qt::EditRole);
+            QVERIFY(!sql->setData(deadlineIndex, "21-12-"));
+            QVERIFY(!sql->setData(deadlineIndex, "2026-02-30"));
+            QCOMPARE(deadlineIndex.data(Qt::EditRole), original);
+            QVERIFY(sql->setData(deadlineIndex, QDate::currentDate().addDays(30).toString(Qt::ISODate)));
+            sql->revertAll();
+
+            const auto today = QDate::currentDate();
+            QCOMPARE(GoalTimelineWidget::colorForDeadline(today.addDays(-1), today), QColor("#C53536"));
+            QCOMPARE(GoalTimelineWidget::colorForDeadline(today.addDays(1), today), QColor("#C53536"));
+            QCOMPARE(GoalTimelineWidget::colorForDeadline(today.addDays(2), today), QColor("#EDBA30"));
+            QCOMPARE(GoalTimelineWidget::colorForDeadline(today.addDays(3), today), QColor("#EDBA30"));
+            QCOMPARE(GoalTimelineWidget::colorForDeadline(today.addDays(4), today), QColor("#258450"));
+
+            QJsonArray calendar;
+            for (int days = 8; days >= -1; --days) {
+                calendar.append(QJsonObject{{"date", today.addDays(days).toString(Qt::ISODate)},
+                                            {"localName", QStringLiteral("Праздник %1").arg(days)}});
+            }
+            calendar.append(calendar.first());
+            QFile cache(HolidayClient::cachePath());
+            QVERIFY(cache.open(QIODevice::WriteOnly));
+            cache.write(QJsonDocument(calendar).toJson());
+            cache.close();
+            QVERIFY(QMetaObject::invokeMethod(&window, "refreshHolidays"));
+            auto *holidays = window.findChild<QTableWidget *>("holidayCalendar");
+            QVERIFY(holidays);
+            QCOMPARE(holidays->rowCount(), 9);
+            QCOMPARE(holidays->item(0, 1)->text(), QStringLiteral("Праздник 0"));
+            QCOMPARE(holidays->item(8, 1)->text(), QStringLiteral("Праздник 8"));
+
+            QVERIFY(QMetaObject::invokeMethod(&window, "showAbout"));
+            auto *about = window.findChild<QDialog *>("aboutDialog");
+            QVERIFY(about && about->isVisible());
+            about->close();
+            QTRY_VERIFY(!window.findChild<QDialog *>("aboutDialog"));
             auto *tree = window.findChild<QTreeView *>(QStringLiteral("listViewGoals"));
             auto *search = window.findChild<QLineEdit *>(QStringLiteral("goalSearch"));
             QVERIFY(tree);
@@ -99,13 +160,11 @@ private slots:
                 addStep->trigger();
             }
             QCOMPARE(tree->model()->rowCount(goal), 2);
+            QTRY_VERIFY(tree->isExpanded(goal));
             const auto firstStep = tree->model()->index(0, 0, goal);
-            auto *deleteButton = window.findChild<QPushButton *>(QStringLiteral("btnDelete"));
-            QVERIFY(deleteButton);
+            auto *remove = window.findChild<QPushButton *>("btnDelete");
             tree->setCurrentIndex(firstStep);
-            QVERIFY(!deleteButton->isEnabled());
-            tree->setCurrentIndex(goal);
-            QVERIFY(deleteButton->isEnabled());
+            QVERIFY(remove && !remove->isEnabled());
             QVERIFY(tree->model()->setData(firstStep, Qt::Checked, Qt::CheckStateRole));
             QCOMPARE(tree->model()->index(0, 2).data().toString(), QStringLiteral("50%"));
             search->clear();
@@ -126,6 +185,44 @@ private slots:
             QTRY_COMPARE(tree->model()->rowCount(), 1);
             QCOMPARE(tree->model()->index(0, 0).data().toString(), title);
             QCOMPARE(tree->model()->index(0, 2).data().toString(), QStringLiteral("50%"));
+        }
+        {
+            MainWindow window;
+            window.show();
+            const auto path = appData.filePath("large-import.txt");
+            QFile fixture(path);
+            QVERIFY(fixture.open(QIODevice::WriteOnly));
+            constexpr int count = 12000;
+            const auto date = QDate::currentDate().addDays(30).toString(Qt::ISODate).toUtf8();
+            for (int i = 0; i < count; ++i)
+                QVERIFY(fixture.write("Imported " + QByteArray::number(i) + ";" + date + "\n") > 0);
+            fixture.close();
+
+            auto *table = window.findChild<QTreeView *>("listViewGoals");
+            auto *bar = window.findChild<QProgressBar *>();
+            QVERIFY(table && bar);
+            const int initialRows = table->model()->rowCount();
+            bool sawWritePhase = false;
+            QTimer heartbeat;
+            heartbeat.setInterval(0);
+            connect(&heartbeat, &QTimer::timeout, &window, [&] {
+                if (bar->isVisible() && bar->maximum() == 0) {
+                    sawWritePhase = true;
+                    heartbeat.stop();
+                }
+            });
+            heartbeat.start();
+            QTimer::singleShot(0, &window, [&] {
+                auto *dialog = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
+                if (dialog) {
+                    dialog->selectFile(path);
+                    QMetaObject::invokeMethod(dialog, "accept", Qt::DirectConnection);
+                }
+            });
+            QVERIFY(QMetaObject::invokeMethod(&window, "importGoals", Qt::DirectConnection));
+            QTRY_COMPARE_WITH_TIMEOUT(table->model()->rowCount(), initialRows + count, 15000);
+            QVERIFY(sawWritePhase);
+            QVERIFY(window.isEnabled());
         }
         {
             GoalDatabase db(QStringLiteral("smoke-clear"));

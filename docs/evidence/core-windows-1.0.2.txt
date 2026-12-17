@@ -1,0 +1,31 @@
+********* Start testing of CoreTests *********
+Config: Using QtTest library 6.11.2, Qt 6.11.2 (x86_64-little_endian-llp64 shared (dynamic) release build; by GCC 13.1.0), windows 11
+PASS   : CoreTests::initTestCase()
+PASS   : CoreTests::validatesGoals()
+PASS   : CoreTests::validatesProgress()
+PASS   : CoreTests::calculatesProgressAndDeadlines()
+PASS   : CoreTests::roundTrip(JSON)
+PASS   : CoreTests::roundTrip(XML)
+PASS   : CoreTests::roundTrip(empty JSON)
+PASS   : CoreTests::roundTrip(empty XML)
+PASS   : CoreTests::rejectsMalformedInput(broken JSON)
+PASS   : CoreTests::rejectsMalformedInput(JSON missing goals)
+PASS   : CoreTests::rejectsMalformedInput(JSON wrong goals type)
+PASS   : CoreTests::rejectsMalformedInput(JSON partial goal list)
+PASS   : CoreTests::rejectsMalformedInput(JSON invalid steps object)
+PASS   : CoreTests::rejectsMalformedInput(JSON invalid step state)
+PASS   : CoreTests::rejectsMalformedInput(XML invalid step state)
+PASS   : CoreTests::rejectsMalformedInput(XML step without title)
+PASS   : CoreTests::rejectsMalformedInput(broken XML)
+PASS   : CoreTests::rejectsMalformedInput(XML wrong root)
+PASS   : CoreTests::rejectsMalformedInput(XML wrong version)
+PASS   : CoreTests::rejectsMalformedInput(XML bad goal)
+PASS   : CoreTests::readsLegacyJsonWithoutSteps()
+QDEBUG : CoreTests::sqlitePersistenceAndRollback() [DB] база открыта: "<test-directory>/goal-manager-tests-iqvVPD/isolated.db"
+QDEBUG : CoreTests::sqlitePersistenceAndRollback() [DB] соединение закрыто и удалено: "test-sqlite-first"
+QDEBUG : CoreTests::sqlitePersistenceAndRollback() [DB] база открыта: "<test-directory>/goal-manager-tests-iqvVPD/isolated.db"
+QDEBUG : CoreTests::sqlitePersistenceAndRollback() [DB] соединение закрыто и удалено: "test-sqlite-reopen"
+PASS   : CoreTests::sqlitePersistenceAndRollback()
+PASS   : CoreTests::cleanupTestCase()
+Totals: 23 passed, 0 failed, 0 skipped, 0 blacklisted, 1143ms
+********* Finished testing of CoreTests *********

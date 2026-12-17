@@ -20,7 +20,7 @@ jobs:
           sudo apt-get install -y cmake ninja-build qt6-base-dev qt6-base-dev-tools libqt6sql6-sqlite qt6-qpa-plugins dpkg-dev desktop-file-utils
       - name: Configure, build and test
         run: |
-          cmake -S goal-manager -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
           cmake --build build-linux --parallel 2
           ctest --test-dir build-linux --output-on-failure --output-junit linux-tests.xml
       - name: Package
@@ -28,16 +28,16 @@ jobs:
         run: cpack -G DEB
       - name: Inspect Debian package
         run: |
-          dpkg-deb --info build-linux/goal-manager_1.0.0_amd64.deb
-          dpkg-deb --extract build-linux/goal-manager_1.0.0_amd64.deb unpacked-linux
+          dpkg-deb --info build-linux/goal-manager_*_amd64.deb
+          dpkg-deb --extract build-linux/goal-manager_*_amd64.deb unpacked-linux
           test -x unpacked-linux/usr/bin/goal-manager
           desktop-file-validate unpacked-linux/usr/share/applications/goal-manager.desktop
           test -f unpacked-linux/usr/share/goal-manager/examples/demo-goals.json
-          sudo apt-get -s install ./build-linux/goal-manager_1.0.0_amd64.deb
+          sudo apt-get -s install ./build-linux/goal-manager_*_amd64.deb
       - name: Stage Debian package
         run: |
           mkdir -p dist
-          cp build-linux/goal-manager_1.0.0_amd64.deb dist/
+          cp build-linux/goal-manager_*_amd64.deb dist/
       - uses: actions/upload-artifact@v4
         with:
           name: GoalManager-Ubuntu-24.04-x64
@@ -64,7 +64,7 @@ jobs:
       - name: Configure, build and test
         shell: pwsh
         run: |
-          cmake -S goal-manager -B build-windows -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH="$env:QT_ROOT" -DBUILD_TESTING=ON
+          cmake -S . -B build-windows -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH="$env:QT_ROOT" -DBUILD_TESTING=ON
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build build-windows --config Release --parallel 2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
