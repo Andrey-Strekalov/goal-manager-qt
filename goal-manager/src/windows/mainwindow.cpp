@@ -616,6 +616,11 @@ MainWindow::MainWindow(QWidget *parent)
 
 MainWindow::~MainWindow()
 {
+    if (m_sync) {
+        // The socket shutdown can emit logLine. Do not call UI slots during teardown.
+        disconnect(m_sync, nullptr, this, nullptr);
+        m_sync->stop();
+    }
     shutdownImportThread();
     // The SQL model holds a reference to the connection; destroy it first.
     delete m_goalsModel;
@@ -777,6 +782,34 @@ void MainWindow::showEvent(QShowEvent *event)
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
+    if (!m_closing && m_sync && m_sync->isRunning()) {
+        event->ignore();
+        if (m_udpExitPromptOpen)
+            return;
+
+        m_udpExitPromptOpen = true;
+        auto *prompt = new QMessageBox(QMessageBox::Information, tr("Активный UDP-сеанс"),
+            tr("Обмен сообщениями ещё активен. Остановить UDP и закрыть приложение?"),
+            QMessageBox::NoButton, this);
+        prompt->setAttribute(Qt::WA_DeleteOnClose);
+        prompt->setObjectName(QStringLiteral("udpExitPrompt"));
+        auto *stopAndExit = prompt->addButton(tr("Остановить UDP и выйти"), QMessageBox::AcceptRole);
+        stopAndExit->setObjectName(QStringLiteral("udpStopAndExit"));
+        auto *cancel = prompt->addButton(tr("Отмена"), QMessageBox::RejectRole);
+        cancel->setObjectName(QStringLiteral("udpCancelExit"));
+        prompt->setDefaultButton(cancel);
+        prompt->setEscapeButton(cancel);
+        connect(prompt, &QMessageBox::finished, this, [this, prompt, stopAndExit] {
+            m_udpExitPromptOpen = false;
+            if (prompt->clickedButton() == stopAndExit) {
+                stopSync();
+                close();
+            }
+        });
+        prompt->open();
+        return;
+    }
+
     qInfo() << "[UI] закрытие окна, целей в списке:" << listModel->rowCount();
     shutdownImportThread();
     QString problem;

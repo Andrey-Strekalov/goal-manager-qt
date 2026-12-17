@@ -139,6 +139,7 @@ private:
 
     bool m_fadeInDone = false;
     bool m_closing = false;
+    bool m_udpExitPromptOpen = false;
 };
 
 #endif // MAINWINDOW_H

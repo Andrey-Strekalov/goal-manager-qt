@@ -1,0 +1,27 @@
+Goal Manager v1.0 (1efbee5): проверка сетевых функций, 17.12.2026.
+Debian 13, Qt 6.8.2, QtTest, графический режим offscreen, отдельные тестовые профили.
+HTTPS: запрос Nager.Date через сетевой прокси среды. UDP: два процесса, 127.0.0.1, порты 45680 и 45681.
+Приведены строки результата; участники теста — A и B.
+
+=== holidays ===
+QINFO  : NetworkSmoke::holidays() [HTTP] GET https://date.nager.at/api/v3/NextPublicHolidays/RU
+QINFO  : NetworkSmoke::holidays() [HTTP] получено праздников: 5
+QINFO  : NetworkSmoke::holidays() HTTPS: five holidays displayed; cache file saved.
+QINFO  : NetworkSmoke::holidays() Cache: second refresh displayed identical five entries.
+Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 2275ms
+
+=== udp-a ===
+QINFO  : NetworkSmoke::udp() [UDP] сообщение от B
+QINFO  : NetworkSmoke::udp() UDP: message sent and counterpart's UTF-8 message shown in Incoming.
+QINFO  : NetworkSmoke::udp() UDP: stopped from the Network panel and closed the application window.
+Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 5754ms
+
+=== udp-b ===
+QINFO  : NetworkSmoke::udp() [UDP] сообщение от A
+QINFO  : NetworkSmoke::udp() UDP: message sent and counterpart's UTF-8 message shown in Incoming.
+QINFO  : NetworkSmoke::udp() UDP: stopped from the Network panel and closed the application window.
+Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 5705ms
+
+=== Завершение с активным UDP-сеансом ===
+В отдельном прогоне оба процесса получили сообщения, затем при уничтожении окна без остановки сеанса завершились с SIGSEGV.
+Прогон с кнопкой «Остановить» перед закрытием окна прошёл в обоих процессах.
