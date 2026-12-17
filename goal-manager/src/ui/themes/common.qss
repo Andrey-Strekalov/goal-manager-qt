@@ -1,0 +1,39 @@
+QToolBar#navigationSidebar {min-width:145px; background:%1; border:0; border-right:1px solid %4; padding:8px 0;}
+QToolBar#navigationSidebar QToolButton {background:transparent; color:%2; border:none; border-bottom:1px solid %4; border-radius:0; margin:0; padding:14px 16px; font-size:15px;}
+QToolBar#navigationSidebar QToolButton:hover,QToolBar#navigationSidebar QToolButton:focus {background:qradialgradient(cx:0.5,cy:0.5,radius:0.8,fx:0.5,fy:0.5,stop:0 %5,stop:1 %1);}
+QTabBar::tab {margin:0; padding:8px 20px; border:1px solid %4; border-radius:0; background:%3; color:%2;}
+QTabBar::tab:first {border-top-left-radius:16px; border-bottom-left-radius:16px; border-right:0;}
+QTabBar::tab:last {border-top-right-radius:16px; border-bottom-right-radius:16px;}
+QTabBar::tab:selected {background:#245BC0; color:white;}
+QLabel#labelTimelineTitle {font-size:34px; font-weight:700; color:%2;}
+QDialog,QMessageBox,QInputDialog,QMenu,QMenuBar,QToolBar {background:%1; color:%2;}
+QDialog {border:2px solid %4; min-width:480px; padding:16px;}
+QMessageBox {min-width:440px; padding:20px;}
+QDialog QLabel {font-size:16px;}
+QDialog QPushButton {min-height:28px; min-width:76px; padding:8px 16px;}
+QDialog QLineEdit,QDialog QDateEdit {min-height:30px;}
+QDialog QLabel,QMessageBox QLabel {background:transparent; color:%2;}
+QMenuBar::item,QToolBar QToolButton {background:%3; color:%2; border:1px solid %4; border-radius:6px; margin:2px; padding:5px 10px; font-size:14px;}
+QMenuBar::item:selected,QToolBar QToolButton:hover,QMenu::item:selected {background:%5; color:%2;}
+QToolBar QToolButton:disabled {background:%1; color:%6;}
+QTreeView,QListView,QTableView,QCalendarWidget QAbstractItemView {background:%1; alternate-background-color:%3; color:%2; selection-background-color:%5; selection-color:%2;}
+QDateEdit,QSpinBox {padding-right:30px; min-height:24px;}
+QDateEdit::drop-down,QSpinBox::up-button,QSpinBox::down-button {width:23px; border:0; border-left:1px solid %4; background:#E8F0FE;}
+QDateEdit::drop-down {subcontrol-origin:border; subcontrol-position:top right; border-top-right-radius:8px; border-bottom-right-radius:8px;}
+QSpinBox::up-button {subcontrol-origin:border; subcontrol-position:top right; border-top-right-radius:8px;}
+QSpinBox::down-button {subcontrol-origin:border; subcontrol-position:bottom right; border-bottom-right-radius:8px;}
+QDateEdit::down-arrow,QSpinBox::down-arrow {image:url(:/controls/down.png); width:14px; height:14px;}
+QSpinBox::up-arrow {image:url(:/controls/up.png); width:14px; height:14px;}
+QCalendarWidget QWidget#qt_calendar_navigationbar,QCalendarWidget QToolButton {background:%3; color:%2;}
+QCalendarWidget QToolButton {padding:4px; font-size:14px;}
+QCalendarWidget QAbstractItemView {font-size:14px; outline:0;}
+QLabel#dialogTitle {font-size:25px; font-weight:600; color:%2;}
+QPushButton#primaryAction {background:#245BC0; color:white;}
+QPushButton#primaryAction:disabled {background:%3; color:%6;}
+
+QWidget#startupWelcome {background:%1;}
+QLabel#startupTitle {background:transparent; color:%2; font-size:29px; font-weight:700;}
+QLabel#holidayTitle {color:%2; font-size:22px; font-weight:700;}
+QTableWidget#holidayCalendar {border:1px solid %4; border-radius:8px; font-size:16px;}
+QTableWidget#holidayCalendar::item {border-bottom:1px solid %4; padding:6px 8px;}
+QTableWidget#holidayCalendar QHeaderView::section {background:%5; color:%2; font-weight:700;}

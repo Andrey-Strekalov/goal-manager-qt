@@ -1,0 +1,6 @@
+QWidget {background-color:#141D2B; color:#EAF1FA;}
+QFrame#cardGoals,QWidget#centralwidget {background:#141D2B;}
+QLineEdit,QDateEdit,QComboBox,QSpinBox,QPlainTextEdit,QTextEdit,QTreeView,QListView,QTableView,QHeaderView::section,QMenu,QMenuBar,QToolBar,QPushButton,QTabBar::tab,QStatusBar {background:#1C293B; color:#EAF1FA;}
+QLabel,QToolButton {color:#B3C1D3;}
+QPushButton#btnNewGoal,QTabBar::tab:selected {background:#91B8FF; color:#141D2B;}
+QLineEdit:focus,QDateEdit:focus {background:#263D5D; color:#EAF1FA;}

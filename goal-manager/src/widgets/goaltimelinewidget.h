@@ -17,6 +17,8 @@ public:
     // Роль, в которой модель хранит дедлайн цели (QDate).
     static constexpr int DeadlineRole = Qt::UserRole + 1;
 
+    static QColor colorForDeadline(const QDate &deadline, const QDate &today);
+
     explicit GoalTimelineWidget(QWidget *parent = nullptr);
 
     void setModel(QAbstractItemModel *model);
@@ -44,7 +46,6 @@ private:
 
     QDate rangeStart() const;
     QDate rangeEnd() const;
-    QColor colorForDeadline(const QDate &deadline) const;
 
     void refresh();
 

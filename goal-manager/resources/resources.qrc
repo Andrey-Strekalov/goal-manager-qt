@@ -6,4 +6,9 @@
     <qresource prefix="/app">
         <file>goal-manager.png</file>
     </qresource>
+    <qresource prefix="/themes">
+        <file alias="light.qss">../src/ui/themes/light.qss</file>
+        <file alias="dark.qss">../src/ui/themes/dark.qss</file>
+        <file alias="common.qss">../src/ui/themes/common.qss</file>
+    </qresource>
 </RCC>

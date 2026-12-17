@@ -5,7 +5,7 @@
 #include <QTimer>
 #include <QDate>
 #include <QHostAddress>
-#include <QStandardItemModel>
+class ItemModel;
 #include "../core/itemdelegate.h"
 
 struct StoredGoal;
@@ -32,6 +32,7 @@ class QLabel;
 class QListWidget;
 class QSpinBox;
 class QPlainTextEdit;
+class QTableWidget;
 
 class MainWindow : public QMainWindow
 {
@@ -103,8 +104,7 @@ private:
 
     Ui::MainWindow *ui;
     QTimer *autoSaveTimer;
-    QStandardItemModel *listModel;
-    ItemDelegate *itemDelegate;
+    ItemModel *listModel;
     GoalTimelineWidget *timeline;
     NumericFilter *numericFilter;
     HoverFilter *hoverFilter;
@@ -114,6 +114,7 @@ private:
     QThread *m_importThread = nullptr;
     GoalImporter *m_importer = nullptr;
     bool m_importCanceled = false;
+    bool m_importWriting = false;
     QProgressBar *m_progressBar = nullptr;
 
     GoalDatabase *m_db = nullptr;
@@ -132,7 +133,7 @@ private:
     QPlainTextEdit *m_outgoing = nullptr;
 
     HolidayClient *m_holidays = nullptr;
-    QPlainTextEdit *m_holidayView = nullptr;
+    QTableWidget *m_holidayView = nullptr;
     QLabel *m_holidaySource = nullptr;
 
     ToolsPanel *m_tools = nullptr;

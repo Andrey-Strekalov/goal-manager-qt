@@ -1,0 +1,95 @@
+********* Start testing of UiSmoke *********
+Config: Using QtTest library 6.11.2, Qt 6.11.2 (x86_64-little_endian-llp64 shared (dynamic) release build; by GCC 13.1.0), windows 11
+PASS   : UiSmoke::initTestCase()
+QWARN  : UiSmoke::createSearchAndReopen() QFontDatabase: Cannot find font directory D:/Qt/6.11.2/mingw_64/lib/fonts.
+Note that Qt no longer ships fonts. Deploy some (from https://dejavu-fonts.github.io/ for example) or switch to fontconfig.
+QDEBUG : UiSmoke::createSearchAndReopen() [DB] база открыта: "<test-directory>/qttest/goal-manager-ui-smoke-17a30825-542a-4783-b605-a671892bc35d/goals.db"
+QINFO  : UiSmoke::createSearchAndReopen() [DB] создан демонстрационный набор
+QINFO  : UiSmoke::createSearchAndReopen() [DB] панель готова, записей в базе: 6
+QWARN  : UiSmoke::createSearchAndReopen() This plugin does not support propagateSizeHints()
+QINFO  : UiSmoke::createSearchAndReopen() [CACHE] прочитаны сохранённые праздники
+QWARN  : UiSmoke::createSearchAndReopen() This plugin does not support propagateSizeHints()
+QWARN  : UiSmoke::createSearchAndReopen() This plugin does not support propagateSizeHints()
+QWARN  : UiSmoke::createSearchAndReopen() This plugin does not support propagateSizeHints()
+QWARN  : UiSmoke::createSearchAndReopen() This plugin does not support propagateSizeHints()
+QWARN  : UiSmoke::createSearchAndReopen() This plugin does not support setting window opacity
+QWARN  : UiSmoke::createSearchAndReopen() This plugin does not support propagateSizeHints()
+QWARN  : UiSmoke::createSearchAndReopen() This plugin does not support propagateSizeHints()
+QWARN  : UiSmoke::createSearchAndReopen() This plugin does not support propagateSizeHints()
+QWARN  : UiSmoke::createSearchAndReopen() This plugin does not support propagateSizeHints()
+QWARN  : UiSmoke::createSearchAndReopen() This plugin does not support propagateSizeHints()
+QWARN  : UiSmoke::createSearchAndReopen() This plugin does not support propagateSizeHints()
+QWARN  : UiSmoke::createSearchAndReopen() This plugin does not support propagateSizeHints()
+QWARN  : UiSmoke::createSearchAndReopen() This plugin does not support propagateSizeHints()
+QINFO  : UiSmoke::createSearchAndReopen() [UI] закрытие окна, целей в списке: 7
+QWARN  : UiSmoke::createSearchAndReopen() This plugin does not support setting window opacity
+QWARN  : UiSmoke::createSearchAndReopen() This plugin does not support setting window opacity
+QWARN  : UiSmoke::createSearchAndReopen() This plugin does not support setting window opacity
+QWARN  : UiSmoke::createSearchAndReopen() This plugin does not support setting window opacity
+QWARN  : UiSmoke::createSearchAndReopen() This plugin does not support setting window opacity
+QWARN  : UiSmoke::createSearchAndReopen() This plugin does not support setting window opacity
+QWARN  : UiSmoke::createSearchAndReopen() This plugin does not support setting window opacity
+QWARN  : UiSmoke::createSearchAndReopen() This plugin does not support setting window opacity
+QWARN  : UiSmoke::createSearchAndReopen() This plugin does not support setting window opacity
+QWARN  : UiSmoke::createSearchAndReopen() This plugin does not support setting window opacity
+QWARN  : UiSmoke::createSearchAndReopen() This plugin does not support setting window opacity
+QINFO  : UiSmoke::createSearchAndReopen() [UI] закрытие окна, целей в списке: 7
+QDEBUG : UiSmoke::createSearchAndReopen() [DB] соединение закрыто и удалено: "goalsdb"
+QDEBUG : UiSmoke::createSearchAndReopen() [DB] база открыта: "<test-directory>/qttest/goal-manager-ui-smoke-17a30825-542a-4783-b605-a671892bc35d/goals.db"
+QINFO  : UiSmoke::createSearchAndReopen() [DB] панель готова, записей в базе: 7
+QDEBUG : UiSmoke::createSearchAndReopen() [DB] соединение закрыто и удалено: "goalsdb"
+QDEBUG : UiSmoke::createSearchAndReopen() [DB] база открыта: "<test-directory>/qttest/goal-manager-ui-smoke-17a30825-542a-4783-b605-a671892bc35d/goals.db"
+QINFO  : UiSmoke::createSearchAndReopen() [DB] панель готова, записей в базе: 7
+QWARN  : UiSmoke::createSearchAndReopen() This plugin does not support propagateSizeHints()
+QWARN  : UiSmoke::createSearchAndReopen() This plugin does not support propagateSizeHints()
+QDEBUG : UiSmoke::createSearchAndReopen() [IMPORT] рабочий объект создан в потоке QThread(0x1f6030a8940, name = "Qt mainThread")
+QDEBUG : UiSmoke::createSearchAndReopen() [IMPORT] рабочий поток запущен QThread(0x1f602ff0ec0)
+QDEBUG : UiSmoke::createSearchAndReopen() [IMPORT] разбор начат в потоке QThread(0x1f602ff0ec0) "<test-directory>/goal-manager-ui-smoke-v102-hcizQY/large-import.txt"
+QDEBUG : UiSmoke::createSearchAndReopen() [IMPORT] готово: принято 12000 пропущено 0
+QDEBUG : UiSmoke::createSearchAndReopen() [DB] база открыта: "<test-directory>/qttest/goal-manager-ui-smoke-17a30825-542a-4783-b605-a671892bc35d/goals.db"
+QDEBUG : UiSmoke::createSearchAndReopen() [DB] соединение закрыто и удалено: "goal-import-writer"
+QDEBUG : UiSmoke::createSearchAndReopen() [IMPORT] остановка: cancel -> quit -> wait
+QDEBUG : UiSmoke::createSearchAndReopen() [IMPORT] запрошена отмена из потока QThread(0x1f6030a8940, name = "Qt mainThread")
+QDEBUG : UiSmoke::createSearchAndReopen() [DB] соединение закрыто и удалено: "goalsdb"
+QDEBUG : UiSmoke::createSearchAndReopen() [DB] база открыта: "<test-directory>/qttest/goal-manager-ui-smoke-17a30825-542a-4783-b605-a671892bc35d/goals.db"
+QDEBUG : UiSmoke::createSearchAndReopen() [DB] соединение закрыто и удалено: "smoke-clear"
+QDEBUG : UiSmoke::createSearchAndReopen() [DB] база открыта: "<test-directory>/qttest/goal-manager-ui-smoke-17a30825-542a-4783-b605-a671892bc35d/goals.db"
+QINFO  : UiSmoke::createSearchAndReopen() [DB] панель готова, записей в базе: 0
+QDEBUG : UiSmoke::createSearchAndReopen() [DB] соединение закрыто и удалено: "goalsdb"
+PASS   : UiSmoke::createSearchAndReopen()
+QDEBUG : UiSmoke::confirmCloseWithActiveUdp() [DB] база открыта: "<test-directory>/qttest/goal-manager-udp-close-994d60ac-c0c3-4965-8ab8-d2dbff28a124/goals.db"
+QINFO  : UiSmoke::confirmCloseWithActiveUdp() [DB] создан демонстрационный набор
+QINFO  : UiSmoke::confirmCloseWithActiveUdp() [DB] панель готова, записей в базе: 6
+QWARN  : UiSmoke::confirmCloseWithActiveUdp() This plugin does not support propagateSizeHints()
+QWARN  : UiSmoke::confirmCloseWithActiveUdp() This plugin does not support propagateSizeHints()
+QWARN  : UiSmoke::confirmCloseWithActiveUdp() This plugin does not support propagateSizeHints()
+QWARN  : UiSmoke::confirmCloseWithActiveUdp() This plugin does not support propagateSizeHints()
+QWARN  : UiSmoke::confirmCloseWithActiveUdp() This plugin does not support propagateSizeHints()
+QINFO  : UiSmoke::confirmCloseWithActiveUdp() [UDP] остановка синхронизации
+QINFO  : UiSmoke::confirmCloseWithActiveUdp() [UDP] сокеты закрыты
+QINFO  : UiSmoke::confirmCloseWithActiveUdp() [UI] закрытие окна, целей в списке: 6
+QWARN  : UiSmoke::confirmCloseWithActiveUdp() This plugin does not support setting window opacity
+QWARN  : UiSmoke::confirmCloseWithActiveUdp() This plugin does not support setting window opacity
+QWARN  : UiSmoke::confirmCloseWithActiveUdp() This plugin does not support setting window opacity
+QWARN  : UiSmoke::confirmCloseWithActiveUdp() This plugin does not support setting window opacity
+QWARN  : UiSmoke::confirmCloseWithActiveUdp() This plugin does not support setting window opacity
+QWARN  : UiSmoke::confirmCloseWithActiveUdp() This plugin does not support setting window opacity
+QWARN  : UiSmoke::confirmCloseWithActiveUdp() This plugin does not support setting window opacity
+QWARN  : UiSmoke::confirmCloseWithActiveUdp() This plugin does not support setting window opacity
+QWARN  : UiSmoke::confirmCloseWithActiveUdp() This plugin does not support setting window opacity
+QWARN  : UiSmoke::confirmCloseWithActiveUdp() This plugin does not support setting window opacity
+QWARN  : UiSmoke::confirmCloseWithActiveUdp() This plugin does not support setting window opacity
+QWARN  : UiSmoke::confirmCloseWithActiveUdp() This plugin does not support setting window opacity
+QWARN  : UiSmoke::confirmCloseWithActiveUdp() This plugin does not support setting window opacity
+QWARN  : UiSmoke::confirmCloseWithActiveUdp() This plugin does not support setting window opacity
+QWARN  : UiSmoke::confirmCloseWithActiveUdp() This plugin does not support setting window opacity
+QWARN  : UiSmoke::confirmCloseWithActiveUdp() This plugin does not support setting window opacity
+QINFO  : UiSmoke::confirmCloseWithActiveUdp() [UI] закрытие окна, целей в списке: 6
+QDEBUG : UiSmoke::confirmCloseWithActiveUdp() [DB] соединение закрыто и удалено: "goalsdb"
+QDEBUG : UiSmoke::confirmCloseWithActiveUdp() [DB] база открыта: "<test-directory>/qttest/goal-manager-udp-close-994d60ac-c0c3-4965-8ab8-d2dbff28a124/goals.db"
+QINFO  : UiSmoke::confirmCloseWithActiveUdp() [DB] панель готова, записей в базе: 6
+QDEBUG : UiSmoke::confirmCloseWithActiveUdp() [DB] соединение закрыто и удалено: "goalsdb"
+PASS   : UiSmoke::confirmCloseWithActiveUdp()
+PASS   : UiSmoke::cleanupTestCase()
+Totals: 4 passed, 0 failed, 0 skipped, 0 blacklisted, 5803ms
+********* Finished testing of UiSmoke *********
