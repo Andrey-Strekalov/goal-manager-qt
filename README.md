@@ -10,17 +10,15 @@
 
 ## Установка и первый запуск
 
-Локальный комплект версии **1.0.2** содержит ZIP в `dist/windows/` и пакет DEB в `dist/linux/`. Каталог `dist/` игнорируется Git, поэтому после клонирования [соберите дистрибутивы из исходников](docs/developer-guide.md#сборка) или загрузите опубликованный выпуск из раздела **Assets** на странице [GitHub Releases](https://github.com/Andrey-Strekalov/goal-manager-qt/releases). Для опубликованной версии используйте имена файлов и номер версии из её Assets.
-
 ### Windows x64
 
-1. Скачайте и полностью распакуйте `GoalManager-1.0.2-Windows-x64.zip` в отдельную папку.
+1. Скачайте и полностью распакуйте [`GoalManager-1.0.2-Windows-x64.zip`](https://github.com/Andrey-Strekalov/goal-manager-qt/releases/download/v1.0.2/GoalManager-1.0.2-Windows-x64.zip) в отдельную папку.
 2. Запустите `GoalManager-Windows-x64/bin/goal-manager.exe`. Не переносите EXE отдельно от остальных файлов архива.
 3. Это переносимая сборка: она не создаёт ярлык в меню «Пуск». При желании создайте ярлык на EXE вручную.
 
 ### Ubuntu 24.04 x64
 
-Скачайте `goal-manager_1.0.2_amd64.deb`. В терминале из каталога с пакетом выполните:
+Скачайте [`goal-manager_1.0.2_amd64.deb`](https://github.com/Andrey-Strekalov/goal-manager-qt/releases/download/v1.0.2/goal-manager_1.0.2_amd64.deb). В терминале из каталога с пакетом выполните:
 
 ```bash
 sudo apt update
