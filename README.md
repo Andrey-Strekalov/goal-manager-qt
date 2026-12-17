@@ -6,7 +6,7 @@
 
 ![Менеджер целей в Windows 11](docs/screenshots/windows-1.0.2.png)
 
-*Версия 1.0.2 в Windows 11. [Снимок опубликованного релиза в Ubuntu 24.04](docs/screenshots/ubuntu-24.04-live.png).*
+*Версия 1.0.2 в Windows 11. [Снимок версии 1.0.2 в Ubuntu 24.04](docs/screenshots/ubuntu-1.0.2.png).*
 
 ## Установка и первый запуск
 
@@ -41,4 +41,4 @@ sudo apt install ./goal-manager_1.0.2_amd64.deb
 
 CMake от 3.19, компилятор C++17 и Qt от 6.4. [Команды сборки и упаковки](docs/developer-guide.md#сборка) · [Модульные и интеграционные проверки CTest](docs/developer-guide.md#тестирование).
 
-Версия 1.0.2 запущена на Windows 11 из ZIP и на Ubuntu 24.04 в WSL из распакованного DEB. [Результаты проверок и журнал](docs/evidence/verification.md).
+Версия 1.0.2 запущена на Windows 11 из ZIP и на Ubuntu 24.04 после установки пакета DEB через APT. На обеих системах прошли обе группы CTest. [Результаты проверок и журнал](docs/evidence/verification.md).
