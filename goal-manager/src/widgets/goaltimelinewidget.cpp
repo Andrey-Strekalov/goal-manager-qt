@@ -7,13 +7,15 @@
 #include <QPaintEvent>
 
 namespace {
-constexpr int kSideMargin = 12;     // поля виджета слева и справа
-constexpr int kTopMargin = 10;
-constexpr int kRowHeight = 44;      // высота строки одной цели
-constexpr int kBarHeight = 24;      // толщина полосы
-constexpr int kLabelWidth = 190;    // ширина колонки с названием цели
-constexpr int kBottomMargin = 20;   // место под подписи начала и конца периода
-constexpr int kTextGap = 6;
+constexpr int URGENT_DEADLINE_DAYS = 1;
+constexpr int NEAR_DEADLINE_DAYS = 3;
+constexpr int SIDE_MARGIN = 12;     // поля виджета слева и справа
+constexpr int TOP_MARGIN = 10;
+constexpr int ROW_HEIGHT = 44;      // высота строки одной цели
+constexpr int BAR_HEIGHT = 24;      // толщина полосы
+constexpr int LABEL_WIDTH = 190;    // ширина колонки с названием цели
+constexpr int BOTTOM_MARGIN = 20;   // место под подписи начала и конца периода
+constexpr int TEXT_GAP = 6;
 } // namespace
 
 GoalTimelineWidget::GoalTimelineWidget(QWidget *parent)
@@ -77,13 +79,13 @@ QDate GoalTimelineWidget::deadlineAt(int row) const
 {
     if (!m_model)
         return {};
-    return m_model->index(row, 0).data(DeadlineRole).toDate();
+    return m_model->index(row, 0).data(DEADLINE_ROLE).toDate();
 }
 
 QRect GoalTimelineWidget::rowRect(int row) const
 {
-    const int y = kTopMargin + row * kRowHeight;
-    return QRect(kSideMargin, y, qMax(0, width() - 2 * kSideMargin), kRowHeight);
+    const int y = TOP_MARGIN + row * ROW_HEIGHT;
+    return QRect(SIDE_MARGIN, y, qMax(0, width() - 2 * SIDE_MARGIN), ROW_HEIGHT);
 }
 
 int GoalTimelineWidget::rowAt(const QPoint &pos) const
@@ -126,9 +128,9 @@ QColor GoalTimelineWidget::colorForDeadline(const QDate &deadline, const QDate &
         return QColor("#95a5a6");
 
     const qint64 daysLeft = today.daysTo(deadline);
-    if (daysLeft <= 1)
+    if (daysLeft <= URGENT_DEADLINE_DAYS)
         return QColor("#C53536");
-    if (daysLeft <= 3)
+    if (daysLeft <= NEAR_DEADLINE_DAYS)
         return QColor("#EDBA30");   // срок подходит
     return QColor("#258450");
 }
@@ -143,8 +145,8 @@ void GoalTimelineWidget::refresh()
         m_pressedRow = -1;
 
     // Высота зависит от количества целей: список может расти и сокращаться.
-    setMinimumHeight(kTopMargin + qMax(1, rowCount()) * kRowHeight
-                     + kBottomMargin);
+    setMinimumHeight(TOP_MARGIN + qMax(1, rowCount()) * ROW_HEIGHT
+                     + BOTTOM_MARGIN);
     update();
 }
 
@@ -156,16 +158,16 @@ void GoalTimelineWidget::paintEvent(QPaintEvent *)
 
     if (rowCount() == 0) {
         painter.setPen(palette().color(QPalette::Disabled, QPalette::WindowText));
-        painter.drawText(rect().adjusted(kSideMargin, kTopMargin, -kSideMargin, -kBottomMargin),
+        painter.drawText(rect().adjusted(SIDE_MARGIN, TOP_MARGIN, -SIDE_MARGIN, -BOTTOM_MARGIN),
                          Qt::AlignCenter, QStringLiteral("Список целей пуст"));
         return;
     }
 
     const QDate start = rangeStart();
     const QDate end = rangeEnd();
-    const QRect plot(kSideMargin + kLabelWidth, kTopMargin,
-                     qMax(1, width() - 2 * kSideMargin - kLabelWidth - fontMetrics().horizontalAdvance("00.00.0000") - 18),
-                     qMax(kRowHeight, rowCount() * kRowHeight));
+    const QRect plot(SIDE_MARGIN + LABEL_WIDTH, TOP_MARGIN,
+                     qMax(1, width() - 2 * SIDE_MARGIN - LABEL_WIDTH - fontMetrics().horizontalAdvance("00.00.0000") - 18),
+                     qMax(ROW_HEIGHT, rowCount() * ROW_HEIGHT));
 
     // Цвета сетки, дорожек и подсветки выводим из палитры, иначе на тёмной теме
     // полупрозрачный чёрный сливается с фоном и элементы просто не видны.
@@ -210,14 +212,14 @@ void GoalTimelineWidget::paintEvent(QPaintEvent *)
 
         // Название цели в левой колонке.
         const QRect labelRect(rowGeometry.left(), rowGeometry.top(),
-                              kLabelWidth - 2 * kTextGap, rowGeometry.height());
+                              LABEL_WIDTH - 2 * TEXT_GAP, rowGeometry.height());
         painter.setPen(palette().color(QPalette::WindowText));
         painter.drawText(labelRect, Qt::AlignLeft | Qt::AlignVCenter,
                          metrics.elidedText(titleAt(row), Qt::ElideRight, labelRect.width()));
 
         // Дорожка, по которой движется полоса до дедлайна.
-        const int barTop = rowGeometry.top() + (rowGeometry.height() - kBarHeight) / 2;
-        const QRect track(plot.left(), barTop, plot.width(), kBarHeight);
+        const int barTop = rowGeometry.top() + (rowGeometry.height() - BAR_HEIGHT) / 2;
+        const QRect track(plot.left(), barTop, plot.width(), BAR_HEIGHT);
         painter.setPen(Qt::NoPen);
         painter.setBrush(trackColor);
         painter.drawRoundedRect(track, 4, 4);
@@ -227,7 +229,7 @@ void GoalTimelineWidget::paintEvent(QPaintEvent *)
         const qreal to = deadline.isValid()
                              ? qBound<qreal>(plot.left(), xForDate(deadline), plot.right())
                              : plot.right();
-        const QRectF bar(qMin(from,to), barTop, qMax<qreal>(4.0, qAbs(to - from)), kBarHeight);
+        const QRectF bar(qMin(from,to), barTop, qMax<qreal>(4.0, qAbs(to - from)), BAR_HEIGHT);
 
         QColor color = colorForDeadline(deadline, QDate::currentDate());
         if (row == m_hoverRow && row != m_selectedRow)
@@ -243,7 +245,7 @@ void GoalTimelineWidget::paintEvent(QPaintEvent *)
         if (deadline.isValid()) {
             const QString dateText = deadline.toString(QStringLiteral("dd.MM.yyyy"));
             painter.setPen(textColor);
-            painter.drawText(rowGeometry.adjusted(plot.right()+kTextGap-rowGeometry.left(),0,0,0),
+            painter.drawText(rowGeometry.adjusted(plot.right()+TEXT_GAP-rowGeometry.left(),0,0,0),
                              Qt::AlignRight | Qt::AlignVCenter,dateText);
         }
     }
@@ -254,10 +256,10 @@ void GoalTimelineWidget::paintEvent(QPaintEvent *)
 
     // Границы периода под дорожкой.
     painter.setPen(palette().color(QPalette::Disabled, QPalette::WindowText));
-    painter.drawText(QRect(plot.left(), plot.bottom() + 2, 120, kBottomMargin - 2),
+    painter.drawText(QRect(plot.left(), plot.bottom() + 2, 120, BOTTOM_MARGIN - 2),
                      Qt::AlignLeft | Qt::AlignVCenter,
                      start.toString(QStringLiteral("dd.MM.yyyy")));
-    painter.drawText(QRect(plot.right() - 120, plot.bottom() + 2, 120, kBottomMargin - 2),
+    painter.drawText(QRect(plot.right() - 120, plot.bottom() + 2, 120, BOTTOM_MARGIN - 2),
                      Qt::AlignRight | Qt::AlignVCenter,
                      end.toString(QStringLiteral("dd.MM.yyyy")));
 }

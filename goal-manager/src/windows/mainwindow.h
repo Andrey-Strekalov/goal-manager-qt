@@ -34,6 +34,7 @@ class QSpinBox;
 class QPlainTextEdit;
 class QTableWidget;
 
+// Связывает команды интерфейса с моделью целей и хранилищем.
 class MainWindow : public QMainWindow
 {
     Q_OBJECT
@@ -85,6 +86,7 @@ private slots:
     void importProjectJson();
     void exportProjectXml();
     void importProjectXml();
+    void exchangeProject(const QString &path, bool json, bool importing);
     void compareFormats();
 
 private:
@@ -100,7 +102,6 @@ private:
     void setupHolidayPanel();
     void displayHolidays(const QJsonObject &payload, bool fromCache);
     QList<StoredGoal> currentGoals() const;
-    void replaceProjectData(const QList<StoredGoal> &goals, const QString &source);
 
     Ui::MainWindow *ui;
     QTimer *autoSaveTimer;

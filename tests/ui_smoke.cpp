@@ -20,6 +20,7 @@
 #include <QTableView>
 #include <QTableWidget>
 #include <QSqlTableModel>
+#include <QSortFilterProxyModel>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QtTest>
@@ -73,7 +74,9 @@ private slots:
 
             auto *database = window.findChild<QTableView *>("databaseGoals");
             QVERIFY(database);
-            auto *sql = qobject_cast<QSqlTableModel *>(database->model());
+            auto *sort = qobject_cast<QSortFilterProxyModel *>(database->model());
+            QVERIFY(sort);
+            auto *sql = qobject_cast<QSqlTableModel *>(sort->sourceModel());
             QVERIFY(sql);
             const auto deadlineIndex = sql->index(0, sql->fieldIndex("deadline"));
             QVERIFY(deadlineIndex.isValid());
@@ -82,6 +85,12 @@ private slots:
             QVERIFY(!sql->setData(deadlineIndex, "2026-02-30"));
             QCOMPARE(deadlineIndex.data(Qt::EditRole), original);
             QVERIFY(sql->setData(deadlineIndex, QDate::currentDate().addDays(30).toString(Qt::ISODate)));
+            const auto titleIndex = sql->index(0, sql->fieldIndex("title"));
+            QVERIFY(!sql->setData(titleIndex, "   "));
+            QVERIFY(sql->setData(titleIndex, "Edited title"));
+            database->sortByColumn(titleIndex.column(), Qt::DescendingOrder);
+            QCOMPARE(sort->mapFromSource(titleIndex).data().toString(), QStringLiteral("Edited title"));
+            QVERIFY(sql->isDirty(titleIndex));
             sql->revertAll();
 
             const auto today = QDate::currentDate();
@@ -167,7 +176,27 @@ private slots:
             QVERIFY(remove && !remove->isEnabled());
             QVERIFY(tree->model()->setData(firstStep, Qt::Checked, Qt::CheckStateRole));
             QCOMPARE(tree->model()->index(0, 2).data().toString(), QStringLiteral("50%"));
+            tree->sortByColumn(2, Qt::DescendingOrder);
+            QCOMPARE(tree->model()->index(0, 0, tree->model()->index(0, 0)).data().toString(),
+                     QStringLiteral("Подготовить данные"));
             search->clear();
+            for (const int column : {0, 1, 2}) {
+                for (auto order : {Qt::AscendingOrder, Qt::DescendingOrder}) {
+                    tree->sortByColumn(column, order);
+                    for (int row = 1; row < tree->model()->rowCount(); ++row) {
+                        auto left = tree->model()->index(row - 1, column);
+                        auto right = tree->model()->index(row, column);
+                        if (order == Qt::DescendingOrder)
+                            std::swap(left, right);
+                        if (column == 1)
+                            QVERIFY(left.data(Qt::UserRole + 1).toDate() <= right.data(Qt::UserRole + 1).toDate());
+                        else if (column == 2)
+                            QVERIFY(left.data(Qt::UserRole).toInt() <= right.data(Qt::UserRole).toInt());
+                        else
+                            QVERIFY(left.data().toString() <= right.data().toString());
+                    }
+                }
+            }
             QTest::qWait(400);
             const QString screenshot = qEnvironmentVariable("GOAL_MANAGER_SMOKE_SCREENSHOT");
             if (!screenshot.isEmpty())
@@ -222,6 +251,59 @@ private slots:
             QVERIFY(QMetaObject::invokeMethod(&window, "importGoals", Qt::DirectConnection));
             QTRY_COMPARE_WITH_TIMEOUT(table->model()->rowCount(), initialRows + count, 15000);
             QVERIFY(sawWritePhase);
+            GoalDatabase check(QStringLiteral("verify-exchange"));
+            QString error;
+            QVERIFY2(check.open(&error), qPrintable(error));
+            const auto before = check.allGoals(&error);
+            QVERIFY(error.isEmpty());
+            QTimer answer;
+            connect(&answer, &QTimer::timeout, &window, [] {
+                if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
+                    if (auto *yes = box->button(QMessageBox::Yes))
+                        yes->click();
+                    else
+                        box->accept();
+                }
+            });
+            answer.start(5);
+            for (const bool json : {true, false}) {
+                const auto file = appData.filePath(json ? "exchange.json" : "exchange.xml");
+                for (const bool importing : {false, true}) {
+                    if (importing) {
+                        QVERIFY(QFileInfo(file).size() > 0);
+                        QVERIFY2(check.removeGoal(before.first().title, &error), qPrintable(error));
+                        QCOMPARE(check.goalCount(), before.size() - 1);
+                    }
+                    int ticks = 0;
+                    QTimer pulse;
+                    connect(&pulse, &QTimer::timeout, &window, [&] {
+                        if (!window.isEnabled())
+                            ++ticks;
+                    });
+                    pulse.start(1);
+                    QVERIFY(QMetaObject::invokeMethod(&window, "exchangeProject", Qt::DirectConnection,
+                                Q_ARG(QString, file), Q_ARG(bool, json), Q_ARG(bool, importing)));
+                    QVERIFY(!window.isEnabled());
+                    QTRY_VERIFY_WITH_TIMEOUT(window.isEnabled() && !QApplication::activeModalWidget(), 15000);
+                    QVERIFY(ticks > 0);
+                }
+                const auto after = check.allGoals(&error);
+                QVERIFY(error.isEmpty());
+                QCOMPARE(after.size(), before.size());
+                for (int i = 0; i < before.size(); ++i) {
+                    QCOMPARE(after[i].title, before[i].title);
+                    QCOMPARE(after[i].deadline, before[i].deadline);
+                    QCOMPARE(after[i].steps, before[i].steps);
+                }
+                QFile corrupt(file);
+                QVERIFY(corrupt.open(QIODevice::WriteOnly | QIODevice::Truncate));
+                corrupt.write("broken");
+                corrupt.close();
+                QVERIFY(QMetaObject::invokeMethod(&window, "exchangeProject", Qt::DirectConnection,
+                            Q_ARG(QString, file), Q_ARG(bool, json), Q_ARG(bool, true)));
+                QTRY_VERIFY(window.isEnabled() && !QApplication::activeModalWidget());
+                QCOMPARE(check.goalCount(), before.size());
+            }
             QVERIFY(window.isEnabled());
         }
         {

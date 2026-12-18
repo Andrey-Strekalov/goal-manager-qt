@@ -87,8 +87,14 @@
 #include <functional>
 
 namespace {
-constexpr int StepsRole = ItemModel::StepsRole;
-constexpr int StatusRole = ItemModel::StatusRole;
+constexpr int WELCOME_DURATION_MS = 2000;
+constexpr int WELCOME_TRANSITION_MS = 500;
+constexpr int MAX_DEADLINE_OFFSET_DAYS = 3650;
+constexpr int AUTOSAVE_INTERVAL_MS = 60000;
+constexpr int IMPORT_STOP_TIMEOUT_MS = 3000;
+constexpr int STEPS_ROLE = ItemModel::StepsRole;
+constexpr int STATUS_ROLE = ItemModel::StatusRole;
+// Рисует приветствие поверх главного окна.
 class StartupWelcome final : public QWidget {
 public:
     explicit StartupWelcome(QWidget *parent) : QWidget(parent)
@@ -96,8 +102,8 @@ public:
         setObjectName(QStringLiteral("startupWelcome"));
         auto *animation = new QVariantAnimation(this);
         animation->setStartValue(0);
-        animation->setEndValue(2000);
-        animation->setDuration(2000);
+        animation->setEndValue(WELCOME_DURATION_MS);
+        animation->setDuration(WELCOME_DURATION_MS);
         connect(animation, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
             elapsed = value.toInt();
             update();
@@ -111,7 +117,7 @@ protected:
     {
         QPainter painter(this);
         painter.setOpacity(1.0 - QEasingCurve(QEasingCurve::InOutQuad).valueForProgress(
-            std::clamp((elapsed - 1500) / 500.0, 0.0, 1.0)));
+            std::clamp((elapsed - WELCOME_DURATION_MS + WELCOME_TRANSITION_MS) / double(WELCOME_TRANSITION_MS), 0.0, 1.0)));
         painter.fillRect(rect(), palette().base());
         auto titleFont = font();
         titleFont.setPixelSize(29);
@@ -121,7 +127,7 @@ protected:
         const int titleHeight = painter.fontMetrics().height();
         const int top = (height() - 112 - 12 - titleHeight) / 2;
         const int size = 82 + qRound(26 * QEasingCurve(QEasingCurve::OutCubic).valueForProgress(
-            std::min(elapsed / 500.0, 1.0)));
+            std::min(elapsed / double(WELCOME_TRANSITION_MS), 1.0)));
         icon.paint(&painter, QRect((width() - size) / 2, top + (112 - size) / 2, size, size));
         painter.drawText(QRect(0, top + 124, width(), titleHeight),
                          Qt::AlignCenter, tr("Менеджер целей"));
@@ -132,6 +138,7 @@ private:
     int elapsed = 0;
 };
 
+// Отбирает и сортирует цели, сохраняя их шаги.
 class GoalFilter : public QSortFilterProxyModel {
 public:
     using QSortFilterProxyModel::QSortFilterProxyModel;
@@ -146,16 +153,28 @@ public:
 #endif
     }
 protected:
+    bool lessThan(const QModelIndex &left, const QModelIndex &right) const override {
+        // Шаги сохраняют порядок ввода в обоих направлениях сортировки целей.
+        if (left.parent().isValid())
+            return sortOrder() == Qt::AscendingOrder ? left.row() < right.row() : left.row() > right.row();
+        if (left.column() == 1)
+            return left.data(ItemModel::DeadlineRole).toDate() < right.data(ItemModel::DeadlineRole).toDate();
+        if (left.column() == 2)
+            return left.data(Qt::UserRole).toInt() < right.data(Qt::UserRole).toInt();
+        return QSortFilterProxyModel::lessThan(left, right);
+    }
+
     bool filterAcceptsRow(int row, const QModelIndex &parent) const override {
         if (parent.isValid()) return true;
         const auto goal = sourceModel()->index(row, 0, parent);
-        return (!status || goal.data(StatusRole).toInt() == status)
+        return (!status || goal.data(STATUS_ROLE).toInt() == status)
             && QSortFilterProxyModel::filterAcceptsRow(row, parent);
     }
 private:
     int status = 0;
 };
 
+// Редактирует дату календарём и передаёт модели дату ISO.
 class DeadlineEditor final : public QStyledItemDelegate {
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
@@ -189,6 +208,7 @@ public:
     }
 };
 
+// Рисует процент выполнения в строке цели.
 class ProgressDelegate : public QStyledItemDelegate {
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
@@ -261,7 +281,10 @@ MainWindow::MainWindow(QWidget *parent)
         QMessageBox::warning(this, QStringLiteral("База данных"), dbProblem);
         statusBar()->showMessage(dbProblem, 5000);
     } else {
-        m_goalsModel = new GoalSqlModel(this, m_db->connection());
+        auto *sqlModel = new GoalSqlModel(this, m_db->connection());
+        m_goalsModel = sqlModel;
+        connect(sqlModel, &GoalSqlModel::validationFailed, this,
+                [this](const QString &message) { statusBar()->showMessage(message, 5000); });
         m_goalsModel->setTable(QStringLiteral("goals"));
         m_goalsModel->setEditStrategy(QSqlTableModel::OnManualSubmit);
         m_goalsModel->setHeaderData(1, Qt::Horizontal, QStringLiteral("Цель"));
@@ -306,7 +329,11 @@ MainWindow::MainWindow(QWidget *parent)
         panelLayout->addLayout(searchRow);
 
         m_dbView = new QTableView(panel);
-        m_dbView->setModel(m_goalsModel);
+        auto *tableSort = new QSortFilterProxyModel(m_dbView);
+        tableSort->setSourceModel(m_goalsModel);
+        m_dbView->setModel(tableSort);
+        m_dbView->setSortingEnabled(true);
+        m_dbView->sortByColumn(1, Qt::AscendingOrder);
         m_dbView->setObjectName("databaseGoals");
         m_dbView->setItemDelegateForColumn(m_goalsModel->fieldIndex("deadline"), new DeadlineEditor(m_dbView));
         m_dbView->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -358,12 +385,14 @@ MainWindow::MainWindow(QWidget *parent)
     ui->timelineCardLayout->setStretch(1,1);
 
     connect(autoSaveTimer, &QTimer::timeout, this, &MainWindow::saveData);
-    autoSaveTimer->start(60000);
+    autoSaveTimer->start(AUTOSAVE_INTERVAL_MS);
 
     auto *goalFilter = new GoalFilter(this);
     goalFilter->setSourceModel(listModel);
     goalFilter->setFilterCaseSensitivity(Qt::CaseInsensitive);
     ui->listViewGoals->setModel(goalFilter);
+    ui->listViewGoals->setSortingEnabled(true);
+    ui->listViewGoals->sortByColumn(1, Qt::AscendingOrder);
     ui->listViewGoals->setAnimated(true);
     ui->listViewGoals->setSelectionMode(QAbstractItemView::SingleSelection);
     connect(ui->goalSearch, &QLineEdit::textChanged,
@@ -430,7 +459,7 @@ MainWindow::MainWindow(QWidget *parent)
         ui->btnDelete->setEnabled(deleteEnabled);
         ui->goalTitle->setText(current.isValid() ? current.data().toString()
                                                 : QStringLiteral("Цель не выбрана"));
-        const QDate deadline = current.data(GoalTimelineWidget::DeadlineRole).toDate();
+        const QDate deadline = current.data(GoalTimelineWidget::DEADLINE_ROLE).toDate();
         if (!deadline.isValid()) {
             ui->goalDeadline->setText(current.isValid() ? QStringLiteral("Срок не задан")
                                                         : QStringLiteral("Выберите цель в списке"));
@@ -537,12 +566,9 @@ MainWindow::MainWindow(QWidget *parent)
         return current.parent().isValid() ? current.parent() : current.siblingAtColumn(0);
     };
     const auto storeSteps = [this](const QModelIndex &goal, const QJsonArray &steps) {
-        QSqlQuery query(m_db->connection());
-        query.prepare("UPDATE goals SET steps=? WHERE title=?");
-        query.addBindValue(QString::fromUtf8(QJsonDocument(steps).toJson(QJsonDocument::Compact)));
-        query.addBindValue(goal.data().toString());
-        if (!query.exec() || query.numRowsAffected() != 1) {
-            QMessageBox::warning(this, tr("Сохранение шагов"), tr("Не удалось обновить цель в базе данных."));
+        QString error;
+        if (!m_db->updateSteps(goal.data().toString(), steps, &error)) {
+            QMessageBox::warning(this, tr("Сохранение шагов"), error);
             return false;
         }
         listModel->updateSteps(goal.row(), steps);
@@ -557,7 +583,7 @@ MainWindow::MainWindow(QWidget *parent)
                                               QLineEdit::Normal, {}, &ok).trimmed();
         if (!ok || title.isEmpty() || !goal.isValid())
             return;
-        auto steps = goal.data(StepsRole).toJsonArray();
+        auto steps = goal.data(STEPS_ROLE).toJsonArray();
         steps.append(QJsonObject{{"title", title}, {"done", false}});
         if (storeSteps(goal, steps))
             ui->listViewGoals->expand(goalFilter->mapFromSource(goal));
@@ -578,7 +604,7 @@ MainWindow::MainWindow(QWidget *parent)
     enableActions();
     connect(listModel, &ItemModel::stepToggled, this, [this, storeSteps](int goalRow, int stepRow, bool completed) {
         const auto goal = listModel->index(goalRow, 0);
-        auto steps = goal.data(StepsRole).toJsonArray();
+        auto steps = goal.data(STEPS_ROLE).toJsonArray();
         auto step = steps.at(stepRow).toObject();
         if (step.value("done").toBool() == completed)
             return;
@@ -757,7 +783,7 @@ void MainWindow::applyDaysToDeadline(const QString &text)
     if (!ok)
         return;
 
-    ui->dateEditDeadline->setDate(QDate::currentDate().addDays(qBound(0, days, 3650)));
+    ui->dateEditDeadline->setDate(QDate::currentDate().addDays(qBound(0, days, MAX_DEADLINE_OFFSET_DAYS)));
     statusBar()->showMessage(QStringLiteral("Дедлайн: через %1 дн.").arg(days), 2000);
 }
 
@@ -927,10 +953,11 @@ void MainWindow::shutdownImportThread()
         qDebug() << "[IMPORT] остановка: cancel -> quit -> wait";
         if (m_importer)
             m_importer->cancel();             // потокобезопасный прямой вызов
+        // Отмена останавливает разбор. Начатую транзакцию ждём до commit или rollback.
         m_importThread->quit();
         if (m_importWriting) {
             m_importThread->wait();
-        } else if (!m_importThread->wait(3000)) {
+        } else if (!m_importThread->wait(IMPORT_STOP_TIMEOUT_MS)) {
             qWarning() << "[IMPORT] поток не завершился за 3 с, применяем terminate";
             m_importThread->terminate();
             m_importThread->wait();
@@ -1120,7 +1147,7 @@ void MainWindow::removeDatabaseRows()
 
     QList<int> numbers;
     for (const QModelIndex &index : rows)
-        numbers << index.row();
+        numbers << static_cast<const QSortFilterProxyModel *>(index.model())->mapToSource(index).row();
     std::sort(numbers.begin(), numbers.end(), std::greater<int>());
     for (int row : numbers)
         m_goalsModel->removeRow(row);
@@ -1167,32 +1194,7 @@ void MainWindow::importDatabaseFromJson()
     if (path.isEmpty())
         return;
 
-    QList<StoredGoal> goals;
-    QString problem;
-    if (!GoalStorage::load(path, &goals, &problem)) {
-        QMessageBox::warning(this, QStringLiteral("Импорт из JSON"), problem);
-        return;
-    }
-    if (goals.isEmpty()) {
-        QMessageBox::information(this, QStringLiteral("Импорт из JSON"),
-                                 QStringLiteral("В файле нет целей"));
-        return;
-    }
-
-    if (QMessageBox::question(this, QStringLiteral("Импорт из JSON"),
-                              QStringLiteral("Заменить содержимое базы (%1) данными файла?")
-                                  .arg(goals.size()))
-        != QMessageBox::Yes)
-        return;
-
-    if (!m_db->replaceAll(goals, &problem)) {
-        QMessageBox::warning(this, QStringLiteral("Импорт из JSON"), problem);
-        return;
-    }
-
-    reloadGoalsFromDatabase();
-    statusBar()->showMessage(QStringLiteral("Загружено из JSON: %1")
-                                 .arg(goals.size()), 4000);
+    exchangeProject(path, true, true);
 }
 void MainWindow::setupToolsMenu()
 {
@@ -1506,20 +1508,61 @@ QList<StoredGoal> MainWindow::currentGoals() const
     return listModel->goals();
 }
 
-void MainWindow::replaceProjectData(const QList<StoredGoal> &goals, const QString &source)
+// Разбор и запись идут последовательно в рабочем потоке. Модель и диалоги
+// принадлежат главному потоку, соединение SQLite создаётся внутри рабочего.
+void MainWindow::exchangeProject(const QString &path, bool json, bool importing)
 {
-    if (!m_db)
+    if (!m_db || m_importWriting || m_progressBar->isVisible())
         return;
-
-    QString problem;
-    if (!m_db->replaceAll(goals, &problem)) {
-        QMessageBox::warning(this, QStringLiteral("Импорт"), problem);
+    if (importing && m_goalsModel->isDirty()) {
+        QMessageBox::information(this, tr("Импорт проекта"), tr("Сначала сохраните правки в таблице базы данных."));
         return;
     }
-
-    reloadGoalsFromDatabase();
-    statusBar()->showMessage(QStringLiteral("Загружено целей из %1: %2")
-                                 .arg(source).arg(goals.size()), 4000);
+    ensureImportThread();
+    m_importWriting = true;
+    setEnabled(false);
+    statusBar()->showMessage(importing ? tr("Чтение проекта…") : tr("Запись проекта…"));
+    const auto snapshot = importing ? QList<StoredGoal>() : currentGoals();
+    const QString databasePath = m_db->path();
+    const auto finish = [this](const QString &error, const QString &message) {
+        m_importWriting = false;
+        setEnabled(true);
+        statusBar()->showMessage(message, 5000);
+        if (!error.isEmpty())
+            QMessageBox::warning(this, tr("Обмен проектом"), error);
+    };
+    QMetaObject::invokeMethod(m_importer, [=] {
+        QList<StoredGoal> goals;
+        IoResult result;
+        if (importing)
+            result = json ? ProjectIO::importJson(path, &goals) : ProjectIO::importXml(path, &goals);
+        else
+            result = json ? ProjectIO::exportJson(snapshot, path) : ProjectIO::exportXml(snapshot, path);
+        QMetaObject::invokeMethod(this, [=] {
+            if (!result.ok || !importing) {
+                finish(result.error, result.ok ? tr("Записано байт: %1").arg(result.bytes) : QString());
+                return;
+            }
+            setEnabled(true);
+            if (QMessageBox::question(this, tr("Импорт проекта"),
+                    tr("Заменить текущие цели (%1) данными файла (%2)?")
+                        .arg(listModel->rowCount()).arg(goals.size())) != QMessageBox::Yes) {
+                finish({}, tr("Импорт отменён"));
+                return;
+            }
+            setEnabled(false);
+            QMetaObject::invokeMethod(m_importer, [=] {
+                QString error;
+                GoalDatabase writer(QStringLiteral("project-exchange-writer"), databasePath);
+                const bool ok = writer.open(&error) && writer.replaceAll(goals, &error);
+                QMetaObject::invokeMethod(this, [=] {
+                    if (ok)
+                        reloadGoalsFromDatabase();
+                    finish(error, ok ? tr("Загружено целей: %1").arg(goals.size()) : QString());
+                }, Qt::QueuedConnection);
+            }, Qt::QueuedConnection);
+        }, Qt::QueuedConnection);
+    }, Qt::QueuedConnection);
 }
 
 void MainWindow::exportProjectJson()
@@ -1531,15 +1574,7 @@ void MainWindow::exportProjectJson()
         QStringLiteral("JSON (*.json)"));
     if (path.isEmpty())
         return;
-
-    const IoResult result = ProjectIO::exportJson(currentGoals(), path);
-    if (!result.ok) {
-        QMessageBox::warning(this, QStringLiteral("Экспорт JSON"), result.error);
-        return;
-    }
-
-    statusBar()->showMessage(
-        QStringLiteral("JSON: %1 байт, %2 мс").arg(result.bytes).arg(result.milliseconds), 5000);
+    exchangeProject(path, true, false);
 }
 
 void MainWindow::importProjectJson()
@@ -1550,21 +1585,7 @@ void MainWindow::importProjectJson()
         QStringLiteral("JSON (*.json);;Все файлы (*)"));
     if (path.isEmpty())
         return;
-
-    QList<StoredGoal> goals;
-    const IoResult result = ProjectIO::importJson(path, &goals);
-    if (!result.ok) {
-        QMessageBox::warning(this, QStringLiteral("Импорт JSON"), result.error);
-        return;
-    }
-
-    if (QMessageBox::question(this, QStringLiteral("Импорт JSON"),
-                              QStringLiteral("Заменить текущие цели (%1) данными файла (%2)?")
-                                  .arg(listModel->rowCount()).arg(goals.size()))
-        != QMessageBox::Yes)
-        return;
-
-    replaceProjectData(goals, QStringLiteral("JSON"));
+    exchangeProject(path, true, true);
 }
 
 void MainWindow::exportProjectXml()
@@ -1576,15 +1597,7 @@ void MainWindow::exportProjectXml()
         QStringLiteral("XML (*.xml)"));
     if (path.isEmpty())
         return;
-
-    const IoResult result = ProjectIO::exportXml(currentGoals(), path);
-    if (!result.ok) {
-        QMessageBox::warning(this, QStringLiteral("Экспорт XML"), result.error);
-        return;
-    }
-
-    statusBar()->showMessage(
-        QStringLiteral("XML: %1 байт, %2 мс").arg(result.bytes).arg(result.milliseconds), 5000);
+    exchangeProject(path, false, false);
 }
 
 void MainWindow::importProjectXml()
@@ -1595,21 +1608,7 @@ void MainWindow::importProjectXml()
         QStringLiteral("XML (*.xml);;Все файлы (*)"));
     if (path.isEmpty())
         return;
-
-    QList<StoredGoal> goals;
-    const IoResult result = ProjectIO::importXml(path, &goals);
-    if (!result.ok) {
-        QMessageBox::warning(this, QStringLiteral("Импорт XML"), result.error);
-        return;
-    }
-
-    if (QMessageBox::question(this, QStringLiteral("Импорт XML"),
-                              QStringLiteral("Заменить текущие цели (%1) данными файла (%2)?")
-                                  .arg(listModel->rowCount()).arg(goals.size()))
-        != QMessageBox::Yes)
-        return;
-
-    replaceProjectData(goals, QStringLiteral("XML"));
+    exchangeProject(path, false, true);
 }
 
 void MainWindow::compareFormats()

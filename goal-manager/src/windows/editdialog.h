@@ -2,6 +2,7 @@
 
 #include "adddialog.h"
 
+// Заполняет форму текущими значениями редактируемой цели.
 class EditDialog final : public AddDialog
 {
 public:

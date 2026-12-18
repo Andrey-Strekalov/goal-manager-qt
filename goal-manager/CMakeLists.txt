@@ -47,6 +47,7 @@ set(GOAL_MANAGER_UI_SOURCES
     src/threads/goalimporter.cpp
     src/storage/goalstorage.h
     src/storage/goalstorage.cpp
+    src/storage/goalsqlmodel.h
     src/storage/goaldatabase.h
     src/storage/goaldatabase.cpp
     src/core/logger.h

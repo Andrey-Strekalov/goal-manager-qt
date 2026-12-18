@@ -3,6 +3,7 @@
 
 #include <QStyledItemDelegate>
 
+// Создаёт редактор и передаёт его значение модели.
 class ItemDelegate : public QStyledItemDelegate
 {
     Q_OBJECT

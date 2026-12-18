@@ -12,7 +12,7 @@
 #include <QXmlStreamWriter>
 
 namespace {
-constexpr int kFormatVersion = 1;
+constexpr int FORMAT_VERSION = 1;
 }
 
 QString ProjectIO::defaultDirectory()
@@ -82,7 +82,7 @@ IoResult ProjectIO::exportXml(const QList<StoredGoal> &goals, const QString &pat
     writer.setAutoFormatting(true);
     writer.writeStartDocument();
     writer.writeStartElement(QStringLiteral("project"));
-    writer.writeAttribute(QStringLiteral("version"), QString::number(kFormatVersion));
+    writer.writeAttribute(QStringLiteral("version"), QString::number(FORMAT_VERSION));
     writer.writeAttribute(QStringLiteral("savedAt"),
                           QDateTime::currentDateTime().toString(Qt::ISODate));
     writer.writeStartElement(QStringLiteral("goals"));

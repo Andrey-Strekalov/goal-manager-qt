@@ -6,6 +6,7 @@
 class QDateEdit;
 class QLineEdit;
 
+// Собирает и проверяет данные новой цели.
 class AddDialog : public QDialog
 {
     Q_OBJECT

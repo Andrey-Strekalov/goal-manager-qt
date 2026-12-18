@@ -8,7 +8,7 @@
 #include <QUuid>
 
 namespace {
-constexpr int kAnnounceIntervalMs = 3000;
+constexpr int ANNOUNCE_INTERVAL_MS = 3000;
 
 // Формат: "ТИП|идентификатор|имя|порт|текст".
 QByteArray makePacket(const QString &type, const QString &id, const QString &name,
@@ -88,24 +88,24 @@ bool UdpSync::start(const QString &name, quint16 chatPort, QString *error)
     }
 
     // Порт обнаружения общий, поэтому привязка разделяемая.
-    if (!m_discoverySocket->bind(QHostAddress::AnyIPv4, kDiscoveryPort,
+    if (!m_discoverySocket->bind(QHostAddress::AnyIPv4, DISCOVERY_PORT,
                                  QUdpSocket::ShareAddress | QUdpSocket::ReuseAddressHint)) {
         if (error)
             *error = QStringLiteral("Не удалось открыть порт обнаружения %1: %2")
-                         .arg(kDiscoveryPort).arg(m_discoverySocket->errorString());
+                         .arg(DISCOVERY_PORT).arg(m_discoverySocket->errorString());
         stop();
         return false;
     }
 
     m_port = chatPort;
     m_announceTimer = new QTimer(this);
-    m_announceTimer->setInterval(kAnnounceIntervalMs);
+    m_announceTimer->setInterval(ANNOUNCE_INTERVAL_MS);
     connect(m_announceTimer, &QTimer::timeout, this, &UdpSync::periodicAnnounce);
     m_announceTimer->start();
 
     announce();
     emit logLine(QStringLiteral("[UDP] чат на порту %1, обнаружение на порту %2")
-                     .arg(chatPort).arg(kDiscoveryPort));
+                     .arg(chatPort).arg(DISCOVERY_PORT));
     return true;
 }
 
@@ -146,7 +146,7 @@ void UdpSync::announce()
     const QByteArray packet = makePacket(QStringLiteral("HELLO"), m_id, m_name, m_port);
     const auto targets = broadcastTargets();
     for (const QHostAddress &address : targets)
-        sendPacket(m_discoverySocket, packet, address, kDiscoveryPort);
+        sendPacket(m_discoverySocket, packet, address, DISCOVERY_PORT);
 }
 
 void UdpSync::periodicAnnounce()
@@ -243,7 +243,7 @@ void UdpSync::handlePacket(const QByteArray &datagram, const QHostAddress &sende
         emit peerDiscovered(sender, peerPort, peerName);
         if (fromDiscovery && m_discoverySocket) {
             const QByteArray answer = makePacket(QStringLiteral("HELLO_ACK"), m_id, m_name, m_port);
-            sendPacket(m_discoverySocket, answer, sender, kDiscoveryPort);
+            sendPacket(m_discoverySocket, answer, sender, DISCOVERY_PORT);
         }
         return;
     }

@@ -3,6 +3,7 @@
 #include <QAbstractItemModel>
 #include "../storage/goalstorage.h"
 
+// Представляет цели и вложенные шаги в дереве Qt.
 class ItemModel final : public QAbstractItemModel
 {
     Q_OBJECT
