@@ -36,13 +36,13 @@ jobs:
           sudo apt-get -s install ./build-linux/goal-manager_*_amd64.deb
       - name: Stage Debian package
         run: |
-          mkdir -p dist
-          cp build-linux/goal-manager_*_amd64.deb dist/
+          mkdir -p dist/linux
+          cp build-linux/goal-manager_*_amd64.deb dist/linux/
       - uses: actions/upload-artifact@v4
         with:
           name: GoalManager-Ubuntu-24.04-x64
           path: |
-            dist/goal-manager_*.deb
+            dist/linux/goal-manager_*.deb
             build-linux/linux-tests.xml
           if-no-files-found: error
 
@@ -79,11 +79,12 @@ jobs:
           foreach ($plugin in @("qwindows.dll", "qsqlite.dll")) {
             if (!(Get-ChildItem $root -Recurse -Filter $plugin)) { throw "Missing plugin: $plugin" }
           }
-          Compress-Archive -Path $root -DestinationPath "$pwd/dist/GoalManager-Windows-x64.zip"
+          New-Item -ItemType Directory -Force "$pwd/dist/windows" | Out-Null
+          Compress-Archive -Path $root -DestinationPath "$pwd/dist/windows/GoalManager-1.0.2-Windows-x64.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: GoalManager-Windows-x64
           path: |
-            dist/GoalManager-Windows-x64.zip
+            dist/windows/GoalManager-1.0.2-Windows-x64.zip
             build-windows/windows-tests.xml
           if-no-files-found: error

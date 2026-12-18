@@ -15,7 +15,7 @@ class GoalTimelineWidget : public QWidget
 
 public:
     // Роль, в которой модель хранит дедлайн цели (QDate).
-    static constexpr int DeadlineRole = Qt::UserRole + 1;
+    static constexpr int DEADLINE_ROLE = Qt::UserRole + 1;
 
     static QColor colorForDeadline(const QDate &deadline, const QDate &today);
 

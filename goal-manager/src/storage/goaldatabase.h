@@ -25,6 +25,7 @@ public:
 
     QList<StoredGoal> allGoals(QString *error) const;
     bool insertGoal(const StoredGoal &goal, QString *error);
+    bool updateSteps(const QString &title, const QJsonArray &steps, QString *error);
     bool removeGoal(const QString &title, QString *error);
     bool clearGoals(QString *error);
 

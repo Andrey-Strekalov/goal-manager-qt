@@ -14,7 +14,7 @@ class UdpSync : public QObject
     Q_OBJECT
 
 public:
-    static constexpr quint16 kDiscoveryPort = 45470;
+    static constexpr quint16 DISCOVERY_PORT = 45470;
 
     explicit UdpSync(QObject *parent = nullptr);
     ~UdpSync() override;

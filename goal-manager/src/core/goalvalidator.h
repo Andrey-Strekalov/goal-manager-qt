@@ -3,6 +3,7 @@
 #include <QDate>
 #include <QPair>
 
+// Проверяет название, срок и прогресс цели.
 class GoalValidator {
 public:
     // Возвращает true (успех) или false + текст ошибки

@@ -11,7 +11,7 @@
 #include <QStandardPaths>
 
 namespace {
-constexpr int kFormatVersion = 1;
+constexpr int FORMAT_VERSION = 1;
 }
 
 QString GoalStorage::defaultFilePath()
@@ -33,7 +33,7 @@ bool GoalStorage::save(const QList<StoredGoal> &goals, const QString &path, QStr
     }
 
     QJsonObject root;
-    root[QStringLiteral("formatVersion")] = kFormatVersion;
+    root[QStringLiteral("formatVersion")] = FORMAT_VERSION;
     root[QStringLiteral("savedAt")] = QDateTime::currentDateTime().toString(Qt::ISODate);
     root[QStringLiteral("goals")] = array;
 
@@ -88,7 +88,7 @@ bool GoalStorage::load(const QString &path, QList<StoredGoal> *goals, QString *e
     }
 
     const QJsonObject root = document.object();
-    if (root.value(QStringLiteral("formatVersion")).toInt() != kFormatVersion) {
+    if (root.value(QStringLiteral("formatVersion")).toInt() != FORMAT_VERSION) {
         if (error)
             *error = QStringLiteral("Неподдерживаемая версия формата");
         return false;

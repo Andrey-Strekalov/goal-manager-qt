@@ -15,7 +15,7 @@
 #include <QUrl>
 
 namespace {
-constexpr int kTimeoutMs = 10000;
+constexpr int TIMEOUT_MS = 10000;
 
 QJsonObject parseHolidays(const QByteArray &body, QString *error)
 {
@@ -104,7 +104,7 @@ void HolidayClient::requestHolidays()
     QNetworkRequest request(url);
     request.setRawHeader("User-Agent", "GoalManager/1.0 (educational project)");
     request.setRawHeader("Accept", "application/json");
-    request.setTransferTimeout(kTimeoutMs);
+    request.setTransferTimeout(TIMEOUT_MS);
 
     emit logLine(QStringLiteral("[HTTP] GET %1").arg(url.toString()));
     m_pending = m_manager->get(request);
@@ -127,7 +127,7 @@ void HolidayClient::onFinished(QNetworkReply *reply)
     }
     if (reply->error() == QNetworkReply::TimeoutError) {
         emit errorOccurred(QStringLiteral("Превышено время ожидания ответа (%1 с)")
-                               .arg(kTimeoutMs / 1000));
+                               .arg(TIMEOUT_MS / 1000));
         return;
     }
     if (reply->error() != QNetworkReply::NoError) {

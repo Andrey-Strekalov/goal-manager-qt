@@ -2,3 +2,5 @@
 /dist/
 /build-linux/
 /build-windows/
+
+moc_*.cpp

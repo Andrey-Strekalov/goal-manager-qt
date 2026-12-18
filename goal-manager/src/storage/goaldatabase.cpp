@@ -75,6 +75,14 @@ bool GoalDatabase::ensureSchema(QString *error)
 {
     QSqlQuery query(connection());
 
+    // Читающий курсор таблицы не должен блокировать commit рабочего потока.
+    if (!query.exec("PRAGMA journal_mode=WAL")) {
+        if (error)
+            *error = query.lastError().text();
+        return false;
+    }
+    query.finish();
+
     const QString createTable = QStringLiteral(
         "CREATE TABLE IF NOT EXISTS goals ("
         "id INTEGER PRIMARY KEY AUTOINCREMENT,"
@@ -133,6 +141,20 @@ bool GoalDatabase::insertGoal(const StoredGoal &goal, QString *error)
     return true;
 }
 
+bool GoalDatabase::updateSteps(const QString &title, const QJsonArray &steps, QString *error)
+{
+    QSqlQuery query(connection());
+    query.prepare("UPDATE goals SET steps=? WHERE title=?");
+    query.addBindValue(QString::fromUtf8(QJsonDocument(steps).toJson(QJsonDocument::Compact)));
+    query.addBindValue(title);
+    if (!query.exec() || query.numRowsAffected() != 1) {
+        if (error)
+            *error = query.lastError().isValid() ? query.lastError().text() : QStringLiteral("Цель больше не существует.");
+        return false;
+    }
+    return true;
+}
+
 bool GoalDatabase::removeGoal(const QString &title, QString *error)
 {
     QSqlQuery query(connection());
@@ -183,6 +205,7 @@ QList<StoredGoal> GoalDatabase::allGoals(QString *error) const
     return goals;
 }
 
+// Очистка и вставка входят в одну транзакцию: ошибка восстанавливает прежний набор.
 bool GoalDatabase::replaceAll(const QList<StoredGoal> &goals, QString *error)
 {
     QSqlDatabase db = connection();

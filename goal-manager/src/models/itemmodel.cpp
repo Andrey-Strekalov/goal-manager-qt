@@ -20,6 +20,7 @@ QModelIndex ItemModel::index(int row, int column, const QModelIndex &parent) con
 {
     if (!hasIndex(row, column, parent))
         return {};
+    // Ноль обозначает цель, для шага храним строку родителя плюс один.
     return createIndex(row, column, parent.isValid() ? quintptr(parent.row() + 1) : quintptr(0));
 }
 
@@ -27,6 +28,7 @@ QModelIndex ItemModel::parent(const QModelIndex &child) const
 {
     if (!child.isValid() || child.internalId() == 0)
         return {};
+    // Восстанавливаем строку цели из идентификатора дочернего индекса.
     return createIndex(int(child.internalId() - 1), 0);
 }
 
