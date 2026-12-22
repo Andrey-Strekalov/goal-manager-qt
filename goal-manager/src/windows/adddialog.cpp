@@ -11,8 +11,14 @@
 #include <QPropertyAnimation>
 #include <QPushButton>
 
+namespace {
+constexpr int OPEN_FADE_DURATION_MS = 180;
+constexpr int DEFAULT_DEADLINE_OFFSET_DAYS = 7;
+constexpr int MAX_TITLE_LENGTH_CHARS = 200;
+}
+
 AddDialog::AddDialog(QWidget *parent)
-    : AddDialog({}, QDate::currentDate().addDays(7), false, parent)
+    : AddDialog({}, QDate::currentDate().addDays(DEFAULT_DEADLINE_OFFSET_DAYS), false, parent)
 {
 }
 
@@ -31,7 +37,7 @@ AddDialog::AddDialog(const QString &initialTitle, const QDate &initialDeadline,
     auto *heading = new QLabel(windowTitle(), this);
     heading->setObjectName("dialogTitle");
     form->addRow(heading);
-    m_title->setMaxLength(200);
+    m_title->setMaxLength(MAX_TITLE_LENGTH_CHARS);
     m_title->setPlaceholderText(tr("Название цели"));
     m_deadline->setCalendarPopup(true);
     if (!editing)
@@ -39,15 +45,26 @@ AddDialog::AddDialog(const QString &initialTitle, const QDate &initialDeadline,
     m_deadline->calendarWidget()->setMinimumSize(330, 260);
     m_deadline->setDisplayFormat("dd.MM.yyyy");
     form->addRow(tr("Название"), m_title);
+    auto *titleError = new QLabel(this);
+    titleError->setObjectName("goalTitleError");
+    titleError->setWordWrap(true);
+    form->addRow(titleError);
     form->addRow(tr("Срок"), m_deadline);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     auto *submit = buttons->button(QDialogButtonBox::Ok);
     submit->setText(editing ? tr("Сохранить") : tr("Создать цель"));
     submit->setObjectName("primaryAction");
-    submit->setEnabled(!title().isEmpty());
     buttons->button(QDialogButtonBox::Cancel)->setText(tr("Отмена"));
     form->addRow(buttons);
-    connect(m_title, &QLineEdit::textChanged, this, [this, submit] { submit->setEnabled(!title().isEmpty()); });
+    const auto validateTitle = [this, submit, titleError] {
+        const auto validation = GoalValidator::validateGoal(title(), deadline(), m_editing);
+        const bool empty = title().isEmpty();
+        submit->setEnabled(!empty);
+        titleError->setText(empty ? validation.second : QString());
+        titleError->setVisible(empty);
+    };
+    connect(m_title, &QLineEdit::textChanged, this, validateTitle);
+    validateTitle();
     connect(buttons, &QDialogButtonBox::accepted, this, &AddDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 }
@@ -69,7 +86,7 @@ void AddDialog::showEvent(QShowEvent *event)
 {
     QDialog::showEvent(event);
     auto *fade = new QPropertyAnimation(this, "windowOpacity", this);
-    fade->setDuration(180);
+    fade->setDuration(OPEN_FADE_DURATION_MS);
     fade->setStartValue(0.0);
     fade->setEndValue(1.0);
     fade->start(QAbstractAnimation::DeleteWhenStopped);

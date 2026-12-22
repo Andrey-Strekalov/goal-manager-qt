@@ -44,6 +44,7 @@ bool ItemModel::setData(const QModelIndex &index, const QVariant &value, int rol
 {
     if (!index.isValid() || !index.internalId() || index.column() != 0 || role != Qt::CheckStateRole)
         return false;
+    // Обработчик применяет отметку синхронно после записи в SQLite. При отказе читается старое значение.
     emit stepToggled(int(index.internalId() - 1), index.row(), value.toInt() == Qt::Checked);
     return data(index, role).toInt() == value.toInt();
 }
@@ -112,6 +113,7 @@ void ItemModel::updateSteps(int row, const QJsonArray &steps)
 {
     const auto goal = index(row, 0);
     const int oldCount = m_goals.at(row).steps.size();
+    // Добавление сообщает представлению о новых строках, переключение отметки меняет только данные.
     if (steps.size() > oldCount) {
         beginInsertRows(goal, oldCount, steps.size() - 1);
         m_goals[row].steps = steps;

@@ -18,6 +18,10 @@
 #include <QTreeView>
 #include <QVBoxLayout>
 
+namespace {
+constexpr qint64 PREVIEW_LIMIT_BYTES = 2048;
+}
+
 FileManagerWidget::FileManagerWidget(QWidget *parent)
     : QWidget(parent)
 {
@@ -114,7 +118,7 @@ void FileManagerWidget::openSelected()
                                      .arg(file.errorString()));
             return;
         }
-        const QByteArray head = file.read(2048);
+        const QByteArray head = file.read(PREVIEW_LIMIT_BYTES);
         m_meta->setPlainText(QStringLiteral("Просмотр (первые байты):\n\n")
                              + QString::fromUtf8(head));
     }

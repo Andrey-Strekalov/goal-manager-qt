@@ -3,6 +3,10 @@
 #include <QPainter>
 #include <QPropertyAnimation>
 
+namespace {
+constexpr int SPIN_PERIOD_MS = 1100;
+}
+
 LoadingSpinner::LoadingSpinner(QWidget *parent)
     : QWidget(parent)
 {
@@ -13,7 +17,7 @@ LoadingSpinner::LoadingSpinner(QWidget *parent)
     m_animation = new QPropertyAnimation(this, "angle", this);
     m_animation->setStartValue(0);
     m_animation->setEndValue(360);
-    m_animation->setDuration(1100);
+    m_animation->setDuration(SPIN_PERIOD_MS);
     m_animation->setLoopCount(-1);
 }
 

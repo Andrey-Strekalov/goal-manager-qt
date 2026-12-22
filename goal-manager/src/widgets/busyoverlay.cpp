@@ -10,6 +10,12 @@
 #include <QPropertyAnimation>
 #include <QResizeEvent>
 
+namespace {
+constexpr int BUSY_FADE_IN_MS = 220;
+constexpr int BUSY_GROW_MS = 260;
+constexpr int BUSY_FADE_OUT_MS = 180;
+}
+
 BusyOverlay::BusyOverlay(QWidget *parent)
     : QWidget(parent)
 {
@@ -54,7 +60,7 @@ void BusyOverlay::showBusy(const QString &text)
     m_group->clear();
 
     auto *fade = new QPropertyAnimation(m_effect, "opacity", this);
-    fade->setDuration(220);
+    fade->setDuration(BUSY_FADE_IN_MS);
     fade->setStartValue(m_effect->opacity());
     fade->setEndValue(1.0);
     fade->setEasingCurve(QEasingCurve::OutCubic);
@@ -62,7 +68,7 @@ void BusyOverlay::showBusy(const QString &text)
     // Вторая анимация той же группы: спиннер подрастает, пока слои проявляется.
     const QSize finalSize = m_spinner->size();
     auto *grow = new QPropertyAnimation(m_spinner, "size", this);
-    grow->setDuration(260);
+    grow->setDuration(BUSY_GROW_MS);
     grow->setStartValue(QSize(finalSize.width() / 2, finalSize.height() / 2));
     grow->setEndValue(finalSize);
     grow->setEasingCurve(QEasingCurve::OutBack);
@@ -83,7 +89,7 @@ void BusyOverlay::hideBusy()
     m_spinner->stop();
 
     auto *fade = new QPropertyAnimation(m_effect, "opacity", this);
-    fade->setDuration(180);
+    fade->setDuration(BUSY_FADE_OUT_MS);
     fade->setStartValue(m_effect->opacity());
     fade->setEndValue(0.0);
     fade->setEasingCurve(QEasingCurve::InCubic);

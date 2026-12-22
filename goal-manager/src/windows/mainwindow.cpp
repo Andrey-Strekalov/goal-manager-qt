@@ -9,7 +9,6 @@
 #include <QFormLayout>
 #include <QPainter>
 #include <QJsonObject>
-#include <QSqlQuery>
 #include <QSignalBlocker>
 #include "../models/itemmodel.h"
 #include "../core/settings.h"
@@ -63,7 +62,6 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QJsonValue>
-#include <QSqlError>
 #include <QStandardPaths>
 #include "../storage/goalsqlmodel.h"
 #include <QTableWidget>
@@ -92,6 +90,22 @@ constexpr int WELCOME_TRANSITION_MS = 500;
 constexpr int MAX_DEADLINE_OFFSET_DAYS = 3650;
 constexpr int AUTOSAVE_INTERVAL_MS = 60000;
 constexpr int IMPORT_STOP_TIMEOUT_MS = 3000;
+constexpr int SAVE_OVERLAY_DELAY_MS = 350;
+constexpr int WINDOW_CLOSE_FADE_MS = 260;
+constexpr int BRIEF_STATUS_MS = 2000;
+constexpr int STATUS_MESSAGE_MS = 3000;
+constexpr int NETWORK_STATUS_MS = 4000;
+constexpr int EXTENDED_STATUS_MS = 5000;
+constexpr int HOLIDAY_CACHE_MAX_AGE_SECONDS = 3600;
+constexpr int DEFAULT_DEADLINE_OFFSET_DAYS = 7;
+constexpr int COMPACT_FILTER_WIDTH_PX = 850;
+constexpr int MAX_TITLE_LENGTH_CHARS = 200;
+constexpr int MAX_SYNC_NAME_LENGTH_CHARS = 32;
+constexpr int MAX_SYNC_MESSAGE_LENGTH_CHARS = 500;
+constexpr int MIN_CHAT_PORT = 1024;
+constexpr int MAX_CHAT_PORT = 65535;
+constexpr int DEFAULT_CHAT_PORT = 45460;
+constexpr int DEFAULT_PEER_PORT = 45461;
 constexpr int STEPS_ROLE = ItemModel::StepsRole;
 constexpr int STATUS_ROLE = ItemModel::StatusRole;
 // Рисует приветствие поверх главного окна.
@@ -174,17 +188,46 @@ private:
     int status = 0;
 };
 
+// Сохраняет незавершённый или ошибочный ввод до подтверждения правки.
+class DeadlineDateEdit final : public QDateEdit {
+public:
+    using QDateEdit::QDateEdit;
+
+    QValidator::State validate(QString &text, int &position) const override
+    {
+        // Qt может заменить 30 февраля последним днём месяца при проверке.
+        // Проверяем копию, чтобы ошибочная дата осталась в поле до отказа.
+        QString checked = text;
+        int checkedPosition = position;
+        const auto state = QDateEdit::validate(checked, checkedPosition);
+        if (state == QValidator::Acceptable && !locale().toDate(text, displayFormat()).isValid())
+            return QValidator::Intermediate;
+        return state;
+    }
+
+    bool hasValidDate() const
+    {
+        const QDate value = locale().toDate(text(), displayFormat());
+        return value.isValid() && value >= minimumDate() && value <= maximumDate();
+    }
+};
+
 // Редактирует дату календарём и передаёт модели дату ISO.
 class DeadlineEditor final : public QStyledItemDelegate {
 public:
-    using QStyledItemDelegate::QStyledItemDelegate;
+    DeadlineEditor(GoalSqlModel *model, QObject *parent)
+        : QStyledItemDelegate(parent), m_model(model)
+    {
+    }
 
     QWidget *createEditor(QWidget *parent, const QStyleOptionViewItem &, const QModelIndex &) const override
     {
-        auto *editor = new QDateEdit(parent);
+        auto *editor = new DeadlineDateEdit(parent);
         editor->setDisplayFormat("dd.MM.yyyy");
         editor->setCalendarPopup(true);
         editor->setKeyboardTracking(false);
+        connect(editor->findChild<QLineEdit *>(), &QLineEdit::inputRejected, m_model,
+                [model = m_model] { model->reportInvalidDeadline(tr("ДД.ММ.ГГГГ")); });
         return editor;
     }
 
@@ -206,6 +249,31 @@ public:
         const auto date = QDate::fromString(value.toString(), Qt::ISODate);
         return date.isValid() ? date.toString("dd.MM.yyyy") : value.toString();
     }
+
+protected:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        auto *editor = dynamic_cast<DeadlineDateEdit *>(object);
+        if (editor) {
+            bool finishing = event->type() == QEvent::FocusOut
+                && static_cast<QFocusEvent *>(event)->reason() != Qt::PopupFocusReason;
+            if (event->type() == QEvent::KeyPress) {
+                const int key = static_cast<QKeyEvent *>(event)->key();
+                finishing = key == Qt::Key_Return || key == Qt::Key_Enter
+                    || key == Qt::Key_Tab || key == Qt::Key_Backtab;
+            }
+            // Проверяем до автокоррекции QDateEdit, иначе причина отказа теряется.
+            if (finishing && !editor->hasValidDate()) {
+                m_model->reportInvalidDeadline(tr("ДД.ММ.ГГГГ"));
+                emit closeEditor(editor);
+                return true;
+            }
+        }
+        return QStyledItemDelegate::eventFilter(object, event);
+    }
+
+private:
+    GoalSqlModel *m_model;
 };
 
 // Рисует процент выполнения в строке цели.
@@ -252,8 +320,8 @@ MainWindow::MainWindow(QWidget *parent)
 
     // Валидация полей ввода: недопустимые символы и диапазоны отсекаются до сохранения.
     ui->lineEditGoalInput->setValidator(new QRegularExpressionValidator(
-        QRegularExpression(QStringLiteral("[^;]{0,200}")), this));
-    ui->lineEditDays->setValidator(new QIntValidator(1, 3650, this));
+        QRegularExpression(QStringLiteral("[^;]{0,%1}").arg(MAX_TITLE_LENGTH_CHARS)), this));
+    ui->lineEditDays->setValidator(new QIntValidator(1, MAX_DEADLINE_OFFSET_DAYS, this));
 
     // Наложение с индикатором и уведомления поверх окна.
     busyOverlay = new BusyOverlay(ui->centralwidget);
@@ -279,12 +347,12 @@ MainWindow::MainWindow(QWidget *parent)
     QString dbProblem;
     if (!m_db->open(&dbProblem) || !m_db->ensureSchema(&dbProblem)) {
         QMessageBox::warning(this, QStringLiteral("База данных"), dbProblem);
-        statusBar()->showMessage(dbProblem, 5000);
+        statusBar()->showMessage(dbProblem, EXTENDED_STATUS_MS);
     } else {
         auto *sqlModel = new GoalSqlModel(this, m_db->connection());
         m_goalsModel = sqlModel;
         connect(sqlModel, &GoalSqlModel::validationFailed, this,
-                [this](const QString &message) { statusBar()->showMessage(message, 5000); });
+                [this](const QString &message) { statusBar()->showMessage(message, EXTENDED_STATUS_MS); });
         m_goalsModel->setTable(QStringLiteral("goals"));
         m_goalsModel->setEditStrategy(QSqlTableModel::OnManualSubmit);
         m_goalsModel->setHeaderData(1, Qt::Horizontal, QStringLiteral("Цель"));
@@ -335,7 +403,8 @@ MainWindow::MainWindow(QWidget *parent)
         m_dbView->setSortingEnabled(true);
         m_dbView->sortByColumn(1, Qt::AscendingOrder);
         m_dbView->setObjectName("databaseGoals");
-        m_dbView->setItemDelegateForColumn(m_goalsModel->fieldIndex("deadline"), new DeadlineEditor(m_dbView));
+        m_dbView->setItemDelegateForColumn(m_goalsModel->fieldIndex("deadline"),
+                                           new DeadlineEditor(m_goalsModel, m_dbView));
         m_dbView->setSelectionBehavior(QAbstractItemView::SelectRows);
         m_dbView->setSelectionMode(QAbstractItemView::ExtendedSelection);
         m_dbView->hideColumn(0);
@@ -409,14 +478,14 @@ MainWindow::MainWindow(QWidget *parent)
     connect(ui->statusFilter,&QComboBox::currentIndexChanged,goalFilter,&GoalFilter::setStatus);
 
     ui->dateEditDeadline->setMinimumDate(QDate::currentDate());
-    ui->dateEditDeadline->setDate(QDate::currentDate().addDays(7));
+    ui->dateEditDeadline->setDate(QDate::currentDate().addDays(DEFAULT_DEADLINE_OFFSET_DAYS));
 
     // Срок можно ввести числом дней вместо выбора даты. Фильтр блокирует
     // всё, кроме цифр, ещё до того, как символ попадёт в поле.
     numericFilter = new NumericFilter(this);
     ui->lineEditDays->installEventFilter(numericFilter);
     connect(numericFilter, &NumericFilter::inputBlocked, this, [this](const QString &reason) {
-        statusBar()->showMessage(QStringLiteral("Заблокировано: %1").arg(reason), 3000);
+        statusBar()->showMessage(QStringLiteral("Заблокировано: %1").arg(reason), STATUS_MESSAGE_MS);
     });
     connect(ui->lineEditDays, &QLineEdit::textChanged, this, &MainWindow::applyDaysToDeadline);
 
@@ -430,7 +499,7 @@ MainWindow::MainWindow(QWidget *parent)
                                              .arg(name)
                                              .arg(position.x())
                                              .arg(position.y()),
-                                         2000);
+                                         BRIEF_STATUS_MS);
             });
 
     // Глобальные горячие клавиши: срабатывают при фокусе в любом виджете.
@@ -638,7 +707,7 @@ MainWindow::MainWindow(QWidget *parent)
         statusButtons->button(id)->setChecked(true);
     });
     const auto fitFilters = [this,statusButtons] {
-        const bool compact = width() < 850;
+        const bool compact = width() < COMPACT_FILTER_WIDTH_PX;
         ui->statusFilter->setVisible(compact);
         for (auto *button : statusButtons->buttons()) button->setVisible(!compact);
     };
@@ -680,13 +749,12 @@ MainWindow::MainWindow(QWidget *parent)
             EditDialog dialog(goal.data().toString(), goal.data(ItemModel::DeadlineRole).toDate(), this);
             if (dialog.exec() != QDialog::Accepted || !goal.isValid())
                 return;
-            QSqlQuery query(m_db->connection());
-            query.prepare("UPDATE goals SET title=?, deadline=? WHERE title=?");
-            query.addBindValue(dialog.title());
-            query.addBindValue(dialog.deadline().toString(Qt::ISODate));
-            query.addBindValue(goal.data().toString());
-            if (!query.exec()) QMessageBox::warning(this,tr("Редактирование"),query.lastError().text());
-            else reloadGoalsFromDatabase();
+            QString error;
+            if (!m_db->updateGoal(goal.data().toString(), dialog.title(), dialog.deadline(), &error)) {
+                QMessageBox::warning(this, tr("Редактирование"), error);
+                return;
+            }
+            reloadGoalsFromDatabase();
         });
         menu.addAction(removeGoal);
         menu.exec(ui->listViewGoals->viewport()->mapToGlobal(point));
@@ -749,11 +817,11 @@ void MainWindow::reloadGoalsFromDatabase()
     if (!m_db || !m_goalsModel)
         return;
 
-    // Не теряем правки, которые пользователь внёс в таблицу и не сохранил.
-    if (m_goalsModel->isDirty() && !m_goalsModel->submitAll()) {
+    // Перед сбросом модели пробуем сохранить буфер таблицы. При ошибке читаем данные после отката.
+    QString pendingError;
+    if (m_goalsModel->isDirty() && !m_goalsModel->saveChanges(&pendingError)) {
         qWarning() << "[DB] не удалось записать правки перед перечитыванием:"
-                   << m_goalsModel->lastError().text();
-        m_goalsModel->revertAll();
+                   << pendingError;
     }
 
     QString problem;
@@ -784,7 +852,7 @@ void MainWindow::applyDaysToDeadline(const QString &text)
         return;
 
     ui->dateEditDeadline->setDate(QDate::currentDate().addDays(qBound(0, days, MAX_DEADLINE_OFFSET_DAYS)));
-    statusBar()->showMessage(QStringLiteral("Дедлайн: через %1 дн.").arg(days), 2000);
+    statusBar()->showMessage(QStringLiteral("Дедлайн: через %1 дн.").arg(days), BRIEF_STATUS_MS);
 }
 
 void MainWindow::saveGoals()
@@ -794,10 +862,8 @@ void MainWindow::saveGoals()
 
     QString problem;
     if (m_goalsModel && m_goalsModel->isDirty()) {
-        if (m_goalsModel->submitAll())
+        if (m_goalsModel->saveChanges(&problem))
             reloadGoalsFromDatabase();
-        else
-            problem = m_goalsModel->lastError().text();
     }
     if (!problem.isEmpty() || !saveSnapshot(&problem)) {
         busyOverlay->hideBusy();
@@ -810,9 +876,9 @@ void MainWindow::saveGoals()
 void MainWindow::finishSaving(const QString &message)
 {
     // Небольшая выдержка, чтобы индикатор не мигал на быстрой записи.
-    QTimer::singleShot(350, this, [this, message]() {
+    QTimer::singleShot(SAVE_OVERLAY_DELAY_MS, this, [this, message]() {
         busyOverlay->hideBusy();
-        statusBar()->showMessage(message, 3000);
+        statusBar()->showMessage(message, STATUS_MESSAGE_MS);
         toast->showMessage(message);
     });
 }
@@ -855,7 +921,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
 {
     if (m_importWriting) {
         event->ignore();
-        statusBar()->showMessage(tr("Дождитесь сохранения импортированных целей"), 5000);
+        statusBar()->showMessage(tr("Дождитесь сохранения импортированных целей"), EXTENDED_STATUS_MS);
         return;
     }
     if (!m_closing && m_sync && m_sync->isRunning()) {
@@ -903,7 +969,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
     event->ignore();
 
     auto *animation = new QPropertyAnimation(this, "windowOpacity", this);
-    animation->setDuration(260);
+    animation->setDuration(WINDOW_CLOSE_FADE_MS);
     animation->setStartValue(windowOpacity());
     animation->setEndValue(0.0);
     animation->setEasingCurve(QEasingCurve::OutQuad);
@@ -958,7 +1024,8 @@ void MainWindow::shutdownImportThread()
         if (m_importWriting) {
             m_importThread->wait();
         } else if (!m_importThread->wait(IMPORT_STOP_TIMEOUT_MS)) {
-            qWarning() << "[IMPORT] поток не завершился за 3 с, применяем terminate";
+            qWarning() << "[IMPORT] поток не завершился за" << IMPORT_STOP_TIMEOUT_MS
+                       << "мс, применяем terminate";
             m_importThread->terminate();
             m_importThread->wait();
         }
@@ -971,7 +1038,7 @@ void MainWindow::shutdownImportThread()
 void MainWindow::importGoals()
 {
     if (m_progressBar->isVisible()) {
-        statusBar()->showMessage(QStringLiteral("Импорт уже выполняется"), 3000);
+        statusBar()->showMessage(QStringLiteral("Импорт уже выполняется"), STATUS_MESSAGE_MS);
         return;
     }
 
@@ -1007,19 +1074,21 @@ void MainWindow::onImportProgress(int percent)
     statusBar()->showMessage(QStringLiteral("Импорт: %1%").arg(percent));
 }
 
+// Фиксируем табличные правки перед фоновой вставкой. Дерево меняется после фиксации пакета.
 void MainWindow::onImportFinished(int accepted, int skipped)
 {
     if (m_importCanceled) {
         m_progressBar->hide();
-        statusBar()->showMessage(tr("Импорт отменён. Данные не изменены."), 5000);
+        statusBar()->showMessage(tr("Импорт отменён. Данные не изменены."), EXTENDED_STATUS_MS);
         return;
     }
     if (!m_importer || !m_goalsModel) {
         onImportFailed(tr("Импорт не выполнен: база данных недоступна."));
         return;
     }
-    if (m_goalsModel->isDirty() && !m_goalsModel->submitAll()) {
-        onImportFailed(m_goalsModel->lastError().text());
+    QString pendingError;
+    if (m_goalsModel->isDirty() && !m_goalsModel->saveChanges(&pendingError)) {
+        onImportFailed(pendingError);
         return;
     }
 
@@ -1051,13 +1120,13 @@ void MainWindow::onImportFinished(int accepted, int skipped)
                 return;
             }
             if (!error.isEmpty()) {
-                statusBar()->showMessage(tr("Цели записаны, список не удалось обновить: %1").arg(error), 5000);
+                statusBar()->showMessage(tr("Цели записаны, список не удалось обновить: %1").arg(error), EXTENDED_STATUS_MS);
                 return;
             }
             listModel->replaceGoals(std::move(snapshot));
             m_goalsModel->select();
             const auto message = tr("Импорт завершён: добавлено %1, пропущено %2").arg(accepted).arg(skipped);
-            statusBar()->showMessage(message, 5000);
+            statusBar()->showMessage(message, EXTENDED_STATUS_MS);
             toast->showMessage(message);
         }, Qt::QueuedConnection);
     }, Qt::QueuedConnection);
@@ -1067,11 +1136,11 @@ void MainWindow::onImportFailed(const QString &message)
 {
     m_progressBar->hide();
     if (m_importCanceled) {
-        statusBar()->showMessage(QStringLiteral("Импорт отменён. Данные не изменены."), 5000);
+        statusBar()->showMessage(QStringLiteral("Импорт отменён. Данные не изменены."), EXTENDED_STATUS_MS);
         return;
     }
     qWarning() << "[IMPORT]" << message;
-    statusBar()->showMessage(message, 5000);
+    statusBar()->showMessage(message, EXTENDED_STATUS_MS);
     QMessageBox::warning(this, QStringLiteral("Импорт целей"), message);
 }
 
@@ -1125,7 +1194,7 @@ void MainWindow::addDatabaseRow()
     if (!ok || title.isEmpty())
         return;
 
-    addGoal(title, QDate::currentDate().addDays(7));
+    addGoal(title, QDate::currentDate().addDays(DEFAULT_DEADLINE_OFFSET_DAYS));
 }
 
 void MainWindow::removeDatabaseRows()
@@ -1145,6 +1214,7 @@ void MainWindow::removeDatabaseRows()
         != QMessageBox::Yes)
         return;
 
+    // Строки выбраны в отсортированном представлении. Переводим их в индексы исходной модели.
     QList<int> numbers;
     for (const QModelIndex &index : rows)
         numbers << static_cast<const QSortFilterProxyModel *>(index.model())->mapToSource(index).row();
@@ -1153,10 +1223,9 @@ void MainWindow::removeDatabaseRows()
         m_goalsModel->removeRow(row);
 
     // Удаление из модели ещё не изменение базы: сохраняем сразу.
-    if (!m_goalsModel->submitAll()) {
-        QMessageBox::warning(this, QStringLiteral("База данных"),
-                             m_goalsModel->lastError().text());
-        m_goalsModel->revertAll();
+    QString error;
+    if (!m_goalsModel->saveChanges(&error)) {
+        QMessageBox::warning(this, QStringLiteral("База данных"), error);
         return;
     }
 
@@ -1169,17 +1238,15 @@ void MainWindow::submitDatabaseChanges()
     if (!m_goalsModel)
         return;
 
-    if (!m_goalsModel->submitAll()) {
-        const QString message = QStringLiteral("Не удалось сохранить: %1")
-                                    .arg(m_goalsModel->lastError().text());
-        QMessageBox::warning(this, QStringLiteral("База данных"), message);
-        m_goalsModel->revertAll();
+    QString error;
+    if (!m_goalsModel->saveChanges(&error)) {
+        QMessageBox::warning(this, tr("База данных"), tr("Не удалось сохранить: %1").arg(error));
         return;
     }
 
-    // Главное: после записи в базу перечитываем список и таймлайн.
+    // После фиксации правок дерево и таймлайн обновляются из SQLite.
     reloadGoalsFromDatabase();
-    statusBar()->showMessage(QStringLiteral("Правки записаны в базу"), 3000);
+    statusBar()->showMessage(QStringLiteral("Правки записаны в базу"), STATUS_MESSAGE_MS);
 }
 
 void MainWindow::importDatabaseFromJson()
@@ -1225,12 +1292,12 @@ void MainWindow::setupSyncPanel()
     connect(m_sync, &UdpSync::messageReceived, this, &MainWindow::onSyncMessage);
     connect(m_sync, &UdpSync::peerDiscovered, this, &MainWindow::onPeerDiscovered);
     connect(m_sync, &UdpSync::errorOccurred, this, [this](const QString &message) {
-        statusBar()->showMessage(message, 5000);
+        statusBar()->showMessage(message, EXTENDED_STATUS_MS);
         QMessageBox::warning(this, QStringLiteral("Синхронизация"), message);
     });
     connect(m_sync, &UdpSync::logLine, this, [this](const QString &line) {
         qInfo().noquote() << line;
-        statusBar()->showMessage(line, 3000);
+        statusBar()->showMessage(line, STATUS_MESSAGE_MS);
     });
 
     auto *panel = new QWidget(m_tools);
@@ -1241,8 +1308,8 @@ void MainWindow::setupSyncPanel()
     auto *settingsRow = new QHBoxLayout();
     m_syncName = new QLineEdit(QStringLiteral("Пользователь"), panel);
     m_syncPort = new QSpinBox(panel);
-    m_syncPort->setRange(1024, 65535);
-    m_syncPort->setValue(45460);
+    m_syncPort->setRange(MIN_CHAT_PORT, MAX_CHAT_PORT);
+    m_syncPort->setValue(DEFAULT_CHAT_PORT);
     auto *startButton = new QPushButton(QStringLiteral("Запустить"), panel);
     auto *stopButton = new QPushButton(QStringLiteral("Остановить"), panel);
     settingsRow->addWidget(new QLabel(QStringLiteral("Имя:"), panel));
@@ -1262,8 +1329,8 @@ void MainWindow::setupSyncPanel()
     m_syncTarget = new QLineEdit(panel);
     m_syncTarget->setPlaceholderText(QStringLiteral("IP адресата"));
     m_syncTargetPort = new QSpinBox(panel);
-    m_syncTargetPort->setRange(1024, 65535);
-    m_syncTargetPort->setValue(45461);
+    m_syncTargetPort->setRange(MIN_CHAT_PORT, MAX_CHAT_PORT);
+    m_syncTargetPort->setValue(DEFAULT_PEER_PORT);
     targetRow->addWidget(new QLabel(QStringLiteral("Адресат:"), panel));
     targetRow->addWidget(m_syncTarget, 1);
     targetRow->addWidget(m_syncTargetPort);
@@ -1297,10 +1364,10 @@ void MainWindow::setupSyncPanel()
 
     // Имя без посторонних символов, адрес — только цифры и точки.
     m_syncName->setValidator(new QRegularExpressionValidator(
-        QRegularExpression(QStringLiteral("[A-Za-zА-Яа-я0-9 _-]{0,32}")), this));
+        QRegularExpression(QStringLiteral("[A-Za-zА-Яа-я0-9 _-]{0,%1}").arg(MAX_SYNC_NAME_LENGTH_CHARS)), this));
     m_syncTarget->setValidator(new QRegularExpressionValidator(
         QRegularExpression(QStringLiteral("(\\d{0,3}\\.){0,3}\\d{0,3}")), this));
-    m_syncMessage->setMaxLength(500);
+    m_syncMessage->setMaxLength(MAX_SYNC_MESSAGE_LENGTH_CHARS);
     connect(m_peerList, &QListWidget::itemSelectionChanged, this, [this] {
         const auto items = m_peerList->selectedItems();
         if (items.isEmpty())
@@ -1324,12 +1391,12 @@ void MainWindow::startSync()
 
     QString problem;
     if (!m_sync->start(name, quint16(m_syncPort->value()), &problem)) {
-        statusBar()->showMessage(problem, 5000);
+        statusBar()->showMessage(problem, EXTENDED_STATUS_MS);
         QMessageBox::warning(this, QStringLiteral("Синхронизация"), problem);
         return;
     }
     statusBar()->showMessage(QStringLiteral("Синхронизация запущена на порту %1")
-                                 .arg(m_syncPort->value()), 4000);
+                                 .arg(m_syncPort->value()), NETWORK_STATUS_MS);
 }
 
 void MainWindow::stopSync()
@@ -1337,7 +1404,7 @@ void MainWindow::stopSync()
     qInfo() << "[UDP] остановка синхронизации";
     m_sync->stop();
     m_peerList->clear();
-    statusBar()->showMessage(QStringLiteral("Синхронизация остановлена"), 3000);
+    statusBar()->showMessage(QStringLiteral("Синхронизация остановлена"), STATUS_MESSAGE_MS);
 }
 
 void MainWindow::sendSyncMessage()
@@ -1374,7 +1441,7 @@ void MainWindow::onSyncMessage(const QString &from, const QString &text)
 {
     m_incoming->appendPlainText(QStringLiteral("%1 ← %2: %3")
         .arg(QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss")), from, text));
-    statusBar()->showMessage(QStringLiteral("Сообщение от %1").arg(from), 3000);
+    statusBar()->showMessage(QStringLiteral("Сообщение от %1").arg(from), STATUS_MESSAGE_MS);
 }
 
 void MainWindow::onPeerDiscovered(const QHostAddress &address, quint16 port, const QString &name)
@@ -1396,7 +1463,7 @@ void MainWindow::setupHolidayPanel()
     connect(m_holidays, &HolidayClient::errorOccurred, this, &MainWindow::onHolidaysFailed);
     connect(m_holidays, &HolidayClient::logLine, this, [this](const QString &line) {
         qInfo().noquote() << line;
-        statusBar()->showMessage(line, 3000);
+        statusBar()->showMessage(line, STATUS_MESSAGE_MS);
     });
 
     auto *panel = new QWidget(m_tools);
@@ -1439,9 +1506,9 @@ void MainWindow::refreshHolidays()
     QDateTime savedAt;
     QString cacheProblem;
     if (m_holidays->loadCached(&cached, &savedAt, &cacheProblem) && savedAt.isValid()
-        && savedAt.secsTo(QDateTime::currentDateTime()) < 3600) {
+        && savedAt.secsTo(QDateTime::currentDateTime()) < HOLIDAY_CACHE_MAX_AGE_SECONDS) {
         displayHolidays(cached, true);
-        statusBar()->showMessage(QStringLiteral("Кэш моложе часа, запрос не нужен"), 4000);
+        statusBar()->showMessage(QStringLiteral("Кэш моложе часа, запрос не нужен"), NETWORK_STATUS_MS);
         return;
     }
 
@@ -1481,7 +1548,7 @@ void MainWindow::onHolidaysReceived(const QJsonObject &payload, bool fromCache)
     displayHolidays(payload, fromCache);
     statusBar()->showMessage(fromCache ? QStringLiteral("Праздники из кэша")
                                        : QStringLiteral("Праздники получены"),
-                             3000);
+                             STATUS_MESSAGE_MS);
 }
 
 void MainWindow::onHolidaysFailed(const QString &message)
@@ -1494,12 +1561,12 @@ void MainWindow::onHolidaysFailed(const QString &message)
     QString cacheProblem;
     if (m_holidays->loadCached(&cached, &savedAt, &cacheProblem)) {
         displayHolidays(cached, true);
-        statusBar()->showMessage(QStringLiteral("%1. Показаны данные из кэша").arg(message), 5000);
+        statusBar()->showMessage(QStringLiteral("%1. Показаны данные из кэша").arg(message), EXTENDED_STATUS_MS);
         return;
     }
 
     m_holidaySource->setText(QStringLiteral("Ошибка: %1").arg(message));
-    statusBar()->showMessage(message, 5000);
+    statusBar()->showMessage(message, EXTENDED_STATUS_MS);
     QMessageBox::warning(this, QStringLiteral("Праздники"), message);
 }
 
@@ -1510,6 +1577,7 @@ QList<StoredGoal> MainWindow::currentGoals() const
 
 // Разбор и запись идут последовательно в рабочем потоке. Модель и диалоги
 // принадлежат главному потоку, соединение SQLite создаётся внутри рабочего.
+// До согласия на замену файл только разбирается. При отказе или ошибке база не меняется.
 void MainWindow::exchangeProject(const QString &path, bool json, bool importing)
 {
     if (!m_db || m_importWriting || m_progressBar->isVisible())
@@ -1527,7 +1595,7 @@ void MainWindow::exchangeProject(const QString &path, bool json, bool importing)
     const auto finish = [this](const QString &error, const QString &message) {
         m_importWriting = false;
         setEnabled(true);
-        statusBar()->showMessage(message, 5000);
+        statusBar()->showMessage(message, EXTENDED_STATUS_MS);
         if (!error.isEmpty())
             QMessageBox::warning(this, tr("Обмен проектом"), error);
     };
@@ -1660,9 +1728,9 @@ void MainWindow::saveData()
 {
     QString problem;
     if (saveSnapshot(&problem))
-        statusBar()->showMessage(tr("Данные автосохранены"), 2000);
+        statusBar()->showMessage(tr("Данные автосохранены"), BRIEF_STATUS_MS);
     else {
         qWarning() << problem;
-        statusBar()->showMessage(problem, 5000);
+        statusBar()->showMessage(problem, EXTENDED_STATUS_MS);
     }
 }

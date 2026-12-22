@@ -14,7 +14,8 @@ class ToastNotification : public QWidget
 public:
     explicit ToastNotification(QWidget *parent);
 
-    void showMessage(const QString &text, int holdMs = 1800);
+    static constexpr int DEFAULT_HOLD_MS = 1800;
+    void showMessage(const QString &text, int holdMs = DEFAULT_HOLD_MS);
 
 protected:
     void paintEvent(QPaintEvent *event) override;

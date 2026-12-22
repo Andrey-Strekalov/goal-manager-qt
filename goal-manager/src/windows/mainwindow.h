@@ -21,12 +21,12 @@ class BusyOverlay;
 class ToastNotification;
 class GoalImporter;
 class GoalDatabase;
+class GoalSqlModel;
 class UdpSync;
 class HolidayClient;
 class ToolsPanel;
 class QProgressBar;
 class QThread;
-class QSqlTableModel;
 class QLineEdit;
 class QLabel;
 class QListWidget;
@@ -119,7 +119,7 @@ private:
     QProgressBar *m_progressBar = nullptr;
 
     GoalDatabase *m_db = nullptr;
-    QSqlTableModel *m_goalsModel = nullptr;
+    GoalSqlModel *m_goalsModel = nullptr;
     QLineEdit *m_dbSearch = nullptr;
     class QTableView *m_dbView = nullptr;
 

@@ -1,7 +1,9 @@
 #pragma once
 
 #include "../core/goalvalidator.h"
+#include "goaldatabase.h"
 #include <QDate>
+#include <QSqlError>
 #include <QSqlTableModel>
 
 // Проверяет изменения перед передачей табличной модели SQLite.
@@ -13,6 +15,33 @@ signals:
 public:
     using QSqlTableModel::QSqlTableModel;
 
+    void reportInvalidDeadline(const QString &format)
+    {
+        emit validationFailed(tr("Введите действительную дату в формате %1.").arg(format));
+    }
+
+    // OnManualSubmit может записать часть строк до ошибки. Оборачиваем пакет в
+    // транзакцию и перечитываем базу после отката, чтобы убрать частичные правки из модели.
+    bool saveChanges(QString *error)
+    {
+        QSqlDatabase db = database();
+        if (!db.transaction()) {
+            *error = GoalDatabase::writeErrorMessage(db.lastError());
+            return false;
+        }
+        if (submitAll()) {
+            if (db.commit())
+                return true;
+            *error = GoalDatabase::writeErrorMessage(db.lastError());
+        } else {
+            *error = GoalDatabase::writeErrorMessage(lastError());
+        }
+        db.rollback();
+        select();
+        return false;
+    }
+
+    // Проверяем значение до записи в буфер, чтобы редактор мог сохранить прежнюю ячейку.
     bool setData(const QModelIndex &index, const QVariant &value, int role = Qt::EditRole) override
     {
         if (index.isValid() && index.column() == fieldIndex("title") && role == Qt::EditRole) {
@@ -29,7 +58,7 @@ public:
             const QString text = value.toString();
             const auto deadline = QDate::fromString(text, Qt::ISODate);
             if (!deadline.isValid() || deadline.toString(Qt::ISODate) != text) {
-                emit validationFailed(tr("Введите действительную дату в формате ГГГГ-ММ-ДД."));
+                reportInvalidDeadline(tr("ГГГГ-ММ-ДД"));
                 return false;
             }
         }

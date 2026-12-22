@@ -13,6 +13,10 @@
 #include <QScrollArea>
 #include <QVBoxLayout>
 
+namespace {
+constexpr int SLIDE_DURATION_MS = 220;
+}
+
 ToolsPanel::ToolsPanel(QWidget *parent)
     : QWidget(parent)
 {
@@ -49,7 +53,7 @@ ToolsPanel::ToolsPanel(QWidget *parent)
     connect(closeButton, &QPushButton::clicked, this, &ToolsPanel::closePanel);
 
     m_animation = new QPropertyAnimation(m_card, "pos", this);
-    m_animation->setDuration(220);
+    m_animation->setDuration(SLIDE_DURATION_MS);
     m_animation->setEasingCurve(QEasingCurve::OutCubic);
 }
 

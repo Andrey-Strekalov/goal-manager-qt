@@ -9,6 +9,10 @@
 #include <QSequentialAnimationGroup>
 #include <QVBoxLayout>
 
+namespace {
+constexpr int TOAST_TRANSITION_MS = 320;
+}
+
 ToastNotification::ToastNotification(QWidget *parent)
     : QWidget(parent)
 {
@@ -65,7 +69,7 @@ void ToastNotification::showMessage(const QString &text, int holdMs)
     show();
 
     auto *slide = new QPropertyAnimation(this, "geometry", this);
-    slide->setDuration(320);
+    slide->setDuration(TOAST_TRANSITION_MS);
     slide->setStartValue(offscreen);
     slide->setEndValue(target);
     slide->setEasingCurve(QEasingCurve::OutCubic);
@@ -73,7 +77,7 @@ void ToastNotification::showMessage(const QString &text, int holdMs)
     auto *pause = new QPauseAnimation(holdMs, this);
 
     auto *fade = new QPropertyAnimation(m_effect, "opacity", this);
-    fade->setDuration(320);
+    fade->setDuration(TOAST_TRANSITION_MS);
     fade->setStartValue(1.0);
     fade->setEndValue(0.0);
     fade->setEasingCurve(QEasingCurve::InQuad);

@@ -1,6 +1,7 @@
 #include <QFile>
 #include <QJsonObject>
 #include <QTemporaryDir>
+#include <algorithm>
 #include <QtTest>
 
 #include "goalcalculator.h"
@@ -16,6 +17,7 @@ StoredGoal sample(QString title = QStringLiteral("Цель <1> & шаг")) {
 }
 }
 
+// Проверяет валидацию, вычисления и контракт хранения проекта.
 class CoreTests : public QObject {
     Q_OBJECT
 
@@ -147,24 +149,51 @@ private slots:
             QVERIFY2(db.open(&error), qPrintable(error));
             QVERIFY2(db.ensureSchema(&error), qPrintable(error));
             QVERIFY2(db.insertGoal(sample("original"), &error), qPrintable(error));
-            QCOMPARE(db.goalCount(), 1);
+            QVERIFY2(db.insertGoal(sample("occupied"), &error), qPrintable(error));
+            const auto before = db.allGoals(&error);
+            QCOMPARE(before.size(), 2);
+            const auto verifyUnchanged = [&] {
+                QString readError;
+                const auto unchanged = db.allGoals(&readError);
+                QVERIFY2(readError.isEmpty(), qPrintable(readError));
+                QCOMPARE(unchanged.size(), before.size());
+                for (qsizetype i = 0; i < before.size(); ++i) {
+                    QCOMPARE(unchanged[i].title, before[i].title);
+                    QCOMPARE(unchanged[i].deadline, before[i].deadline);
+                    QCOMPARE(unchanged[i].steps, before[i].steps);
+                }
+            };
+
+            QVERIFY(!db.bulkInsert({sample("new"), sample("occupied")}, &error));
+            QVERIFY(!error.isEmpty());
+            verifyUnchanged();
+            error.clear();
             QVERIFY(!db.replaceAll({sample("duplicate"), sample("duplicate")}, &error));
             QVERIFY(!error.isEmpty());
+            verifyUnchanged();
             error.clear();
-            const auto rows = db.allGoals(&error);
-            QVERIFY2(error.isEmpty(), qPrintable(error));
-            QCOMPARE(rows.size(), 1);
-            QCOMPARE(rows.front().title, QStringLiteral("original"));
+            QVERIFY(!db.updateGoal("original", "occupied", QDate(2030, 3, 5), &error));
+            QVERIFY(error.contains(QStringLiteral("уже существует")));
+            error.clear();
+            QVERIFY(!db.updateGoal("missing", "new", QDate(2030, 3, 5), &error));
+            QVERIFY(!error.isEmpty());
+            error.clear();
+            verifyUnchanged();
+            QVERIFY2(db.updateGoal("original", "renamed", QDate(2030, 3, 5), &error), qPrintable(error));
         }
         {
             GoalDatabase reopened(QStringLiteral("test-sqlite-reopen"), path);
             QVERIFY2(reopened.open(&error), qPrintable(error));
             QCOMPARE(reopened.path(), path);
             const auto rows = reopened.allGoals(&error);
-            QCOMPARE(rows.size(), 1);
-            QCOMPARE(rows.front().steps, sample().steps);
-            QVERIFY2(reopened.removeGoal(QStringLiteral("original"), &error), qPrintable(error));
-            QCOMPARE(reopened.goalCount(), 0);
+            QCOMPARE(rows.size(), 2);
+            const auto renamed = std::find_if(rows.cbegin(), rows.cend(),
+                                              [](const StoredGoal &goal) { return goal.title == "renamed"; });
+            QVERIFY(renamed != rows.cend());
+            QCOMPARE(renamed->deadline, QDate(2030, 3, 5));
+            QCOMPARE(renamed->steps, sample().steps);
+            QVERIFY2(reopened.removeGoal(QStringLiteral("renamed"), &error), qPrintable(error));
+            QCOMPARE(reopened.goalCount(), 1);
         }
     }
 };

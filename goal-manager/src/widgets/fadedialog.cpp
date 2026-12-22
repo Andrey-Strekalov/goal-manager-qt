@@ -7,6 +7,11 @@
 #include <QPushButton>
 #include <QVBoxLayout>
 
+namespace {
+constexpr int OPEN_FADE_DURATION_MS = 320;
+constexpr int CLOSE_FADE_DURATION_MS = 260;
+}
+
 FadeDialog::FadeDialog(QWidget *parent)
     : QDialog(parent)
 {
@@ -47,7 +52,7 @@ void FadeDialog::showAnimated()
     show();
 
     auto *animation = new QPropertyAnimation(this, "windowOpacity", this);
-    animation->setDuration(320);
+    animation->setDuration(OPEN_FADE_DURATION_MS);
     animation->setStartValue(0.0);
     animation->setEndValue(1.0);
     animation->setEasingCurve(QEasingCurve::InOutQuad);
@@ -57,7 +62,7 @@ void FadeDialog::showAnimated()
 void FadeDialog::fadeOutAndClose()
 {
     auto *animation = new QPropertyAnimation(this, "windowOpacity", this);
-    animation->setDuration(260);
+    animation->setDuration(CLOSE_FADE_DURATION_MS);
     animation->setStartValue(windowOpacity());
     animation->setEndValue(0.0);
     animation->setEasingCurve(QEasingCurve::OutQuad);
