@@ -6,7 +6,9 @@
 
 #include "goalstorage.h"
 
-// Слой доступа к базе проекта: подключение, схема, массовая вставка.
+class QSqlError;
+
+// Управляет подключением, схемой и записью целей проекта в SQLite.
 class GoalDatabase
 {
 public:
@@ -25,6 +27,8 @@ public:
 
     QList<StoredGoal> allGoals(QString *error) const;
     bool insertGoal(const StoredGoal &goal, QString *error);
+    bool updateGoal(const QString &oldTitle, const QString &title, const QDate &deadline,
+                    QString *error);
     bool updateSteps(const QString &title, const QJsonArray &steps, QString *error);
     bool removeGoal(const QString &title, QString *error);
     bool clearGoals(QString *error);
@@ -35,6 +39,7 @@ public:
 
     // Каталог данных приложения, одинаковый на Windows и Linux.
     static QString databasePath();
+    static QString writeErrorMessage(const QSqlError &error);
 
 private:
     Q_DISABLE_COPY(GoalDatabase)

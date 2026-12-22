@@ -1,5 +1,7 @@
 #include <QUuid>
 #include <QApplication>
+#include <QComboBox>
+#include <QDateEdit>
 #include <QDialog>
 #include <QAction>
 #include <QInputDialog>
@@ -7,15 +9,21 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QProgressBar>
+#include <QHeaderView>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QMenu>
+#include <QProcess>
 #include <QSignalBlocker>
 #include <QUdpSocket>
 #include <QPushButton>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QStatusBar>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QToolButton>
 #include <QTreeView>
 #include <QTableView>
 #include <QTableWidget>
@@ -32,6 +40,62 @@
 #include "ui/theme.h"
 #include "windows/mainwindow.h"
 
+namespace {
+
+// Удаляет изолированный профиль теста после уничтожения окон и SQL-подключений.
+struct ProfileCleanup {
+    QDir directory;
+    ~ProfileCleanup() { directory.removeRecursively(); }
+};
+
+void compareGoals(const QList<StoredGoal> &actual, const QList<StoredGoal> &expected)
+{
+    QCOMPARE(actual.size(), expected.size());
+    for (qsizetype i = 0; i < expected.size(); ++i) {
+        QCOMPARE(actual[i].title, expected[i].title);
+        QCOMPARE(actual[i].deadline, expected[i].deadline);
+        QCOMPARE(actual[i].steps, expected[i].steps);
+    }
+}
+
+void clickHeader(QHeaderView *header, int column)
+{
+    const int x = header->sectionViewportPosition(column) + header->sectionSize(column) / 2;
+    QTest::mouseClick(header->viewport(), Qt::LeftButton, Qt::NoModifier, QPoint(x, header->height() / 2));
+}
+
+// Режим дочернего процесса открывает тот же профиль и проверяет восстановленное дерево.
+bool checkReopenedProfile(const QStringList &arguments)
+{
+#ifndef Q_OS_LINUX
+    QStandardPaths::setTestModeEnabled(true);
+#endif
+    qApp->setApplicationName(arguments.at(2));
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, arguments.at(3));
+    MainWindow reopened;
+    auto *tree = reopened.findChild<QTreeView *>("listViewGoals");
+    auto *search = reopened.findChild<QLineEdit *>("goalSearch");
+    if (!tree || !search)
+        return false;
+    const auto model = tree->model();
+    const auto date = QDate::fromString(arguments.at(6), Qt::ISODate);
+    search->setText(arguments.at(4));
+    const auto goal = model->index(0, 0);
+    if (model->rowCount() != 1 || goal.data().toString() != arguments.at(4)
+        || goal.data(Qt::UserRole + 1).toDate() != date
+        || model->index(0, 2).data().toString() != QStringLiteral("50%")
+        || model->rowCount(goal) != 2
+        || model->index(0, 0, goal).data(Qt::CheckStateRole).toInt() != Qt::Checked
+        || model->index(1, 0, goal).data(Qt::CheckStateRole).toInt() != Qt::Unchecked)
+        return false;
+    search->setText(arguments.at(5));
+    return model->rowCount() == 1 && model->index(0, 0).data(Qt::UserRole + 1).toDate() == date;
+}
+
+}
+
+// Проверяет пользовательские сценарии через виджеты и реальные подключения SQLite.
 class UiSmoke : public QObject {
     Q_OBJECT
 
@@ -53,11 +117,14 @@ private slots:
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings.path());
         QDir data(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
-        struct Cleanup { QDir directory; ~Cleanup() { directory.removeRecursively(); } } cleanup{data};
+        const ProfileCleanup cleanup{data};
         qApp->setStyle("Fusion");
         qApp->setPalette(appPalette(false));
         qApp->setStyleSheet(appStyleSheet());
         const QString title = QStringLiteral("Подготовить демонстрацию");
+        const QString renamed = QStringLiteral("Подготовить и защитить демонстрацию");
+        const QString editedTitle = QStringLiteral("Edited title");
+        const auto editedDeadline = QDate::currentDate().addDays(30);
         {
             MainWindow window;
             window.resize(1200, 760);
@@ -78,20 +145,129 @@ private slots:
             QVERIFY(sort);
             auto *sql = qobject_cast<QSqlTableModel *>(sort->sourceModel());
             QVERIFY(sql);
+            GoalDatabase check(QStringLiteral("verify-table"));
+            QString error;
+            QVERIFY2(check.open(&error), qPrintable(error));
+            const auto prior = check.allGoals(&error);
+            QVERIFY2(error.isEmpty(), qPrintable(error));
+            QVERIFY(prior.size() > 2);
+
+            QToolButton *databasePage = nullptr;
+            for (auto *button : window.findChildren<QToolButton *>())
+                if (button->text() == QStringLiteral("База данных"))
+                    databasePage = button;
+            QVERIFY(databasePage);
+            databasePage->click();
+            QTRY_VERIFY(database->isVisible());
             const auto deadlineIndex = sql->index(0, sql->fieldIndex("deadline"));
             QVERIFY(deadlineIndex.isValid());
             const auto original = deadlineIndex.data(Qt::EditRole);
+            for (const QString &invalid : {QStringLiteral("21.12."), QStringLiteral("30.02.2026")}) {
+                window.statusBar()->clearMessage();
+                const auto cell = sort->mapFromSource(deadlineIndex);
+                database->setCurrentIndex(cell);
+                database->edit(cell);
+                auto *editor = database->findChild<QDateEdit *>();
+                QVERIFY(editor);
+                auto *input = editor->findChild<QLineEdit *>();
+                QVERIFY(input);
+                {
+                    // Доставляем сырой текст в путь завершения правки до автокоррекции календаря.
+                    const QSignalBlocker beforeAutocorrection(input);
+                    input->setText(invalid);
+                }
+                QCOMPARE(input->text(), invalid);
+                QTest::keyClick(editor, Qt::Key_Return);
+                QVERIFY2(window.statusBar()->currentMessage().contains(QStringLiteral("действительную дату")),
+                         qPrintable(window.statusBar()->currentMessage()));
+                QTRY_VERIFY(!database->findChild<QDateEdit *>());
+                QCOMPARE(deadlineIndex.data(Qt::EditRole), original);
+            }
             QVERIFY(!sql->setData(deadlineIndex, "21-12-"));
+            QVERIFY(window.statusBar()->currentMessage().contains(QStringLiteral("действительную дату")));
             QVERIFY(!sql->setData(deadlineIndex, "2026-02-30"));
+            QVERIFY(window.statusBar()->currentMessage().contains(QStringLiteral("действительную дату")));
             QCOMPARE(deadlineIndex.data(Qt::EditRole), original);
-            QVERIFY(sql->setData(deadlineIndex, QDate::currentDate().addDays(30).toString(Qt::ISODate)));
             const auto titleIndex = sql->index(0, sql->fieldIndex("title"));
+            const auto oldTitle = titleIndex.data(Qt::EditRole);
+            QVERIFY(!sql->setData(titleIndex, QString()));
+            QVERIFY(window.statusBar()->currentMessage().contains(QStringLiteral("не может быть пустым")));
             QVERIFY(!sql->setData(titleIndex, "   "));
-            QVERIFY(sql->setData(titleIndex, "Edited title"));
-            database->sortByColumn(titleIndex.column(), Qt::DescendingOrder);
-            QCOMPARE(sort->mapFromSource(titleIndex).data().toString(), QStringLiteral("Edited title"));
-            QVERIFY(sql->isDirty(titleIndex));
-            sql->revertAll();
+            QCOMPARE(titleIndex.data(Qt::EditRole), oldTitle);
+            compareGoals(check.allGoals(&error), prior);
+
+            // Первая строка успевает записаться до конфликта во второй. Откат должен восстановить обе.
+            QVERIFY(sql->setData(deadlineIndex, editedDeadline.toString(Qt::ISODate)));
+            QVERIFY(sql->setData(sql->index(1, titleIndex.column()), oldTitle));
+            QString warning;
+            QTimer answerWarning;
+            connect(&answerWarning, &QTimer::timeout, &window, [&] {
+                if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
+                    warning = box->text();
+                    box->accept();
+                }
+            });
+            answerWarning.start(5);
+            QVERIFY(QMetaObject::invokeMethod(&window, "submitDatabaseChanges"));
+            answerWarning.stop();
+            QVERIFY(warning.contains(QStringLiteral("уже существует")));
+            compareGoals(check.allGoals(&error), prior);
+            QCOMPARE(sql->index(0, deadlineIndex.column()).data(Qt::EditRole), original);
+
+            const int titleColumn = sql->fieldIndex("title");
+            const int deadlineColumn = sql->fieldIndex("deadline");
+            const auto pendingTitle = sql->index(0, titleColumn);
+            const auto deadlineCell = sort->mapFromSource(sql->index(0, deadlineColumn));
+            database->setCurrentIndex(deadlineCell);
+            database->edit(deadlineCell);
+            auto *dateEditor = database->findChild<QDateEdit *>();
+            QVERIFY(dateEditor);
+            dateEditor->setDate(editedDeadline);
+            QTest::keyClick(dateEditor, Qt::Key_Return);
+            QTRY_COMPARE(sql->index(0, deadlineColumn).data(Qt::EditRole).toString(),
+                         editedDeadline.toString(Qt::ISODate));
+            QVERIFY(sql->setData(pendingTitle, editedTitle));
+            const auto oldOrder = database->horizontalHeader()->sortIndicatorOrder();
+            clickHeader(database->horizontalHeader(), titleColumn);
+            QVERIFY(database->horizontalHeader()->sortIndicatorOrder() != oldOrder);
+            QCOMPARE(sort->mapFromSource(pendingTitle).data().toString(), editedTitle);
+            QVERIFY(sql->isDirty(pendingTitle));
+            compareGoals(check.allGoals(&error), prior);
+            QVERIFY(QMetaObject::invokeMethod(&window, "submitDatabaseChanges"));
+            const auto saved = check.allGoals(&error);
+            QCOMPARE(saved.size(), prior.size());
+            const auto edited = std::find_if(saved.cbegin(), saved.cend(),
+                [&](const StoredGoal &goal) { return goal.title == editedTitle; });
+            QVERIFY(edited != saved.cend());
+            QCOMPARE(edited->deadline, editedDeadline);
+
+            clickHeader(database->horizontalHeader(), titleColumn);
+            QModelIndex toRemove;
+            for (int row = 0; row < sort->rowCount(); ++row) {
+                const auto index = sort->index(row, titleColumn);
+                if (sort->mapToSource(index).row() != row && index.data().toString() != editedTitle) {
+                    toRemove = index;
+                    break;
+                }
+            }
+            QVERIFY(toRemove.isValid());
+            const auto removedTitle = toRemove.data().toString();
+            database->selectRow(toRemove.row());
+            QTimer confirmDelete;
+            connect(&confirmDelete, &QTimer::timeout, &window, [] {
+                if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
+                    box->button(QMessageBox::Yes)->click();
+            });
+            confirmDelete.start(5);
+            QVERIFY(QMetaObject::invokeMethod(&window, "removeDatabaseRows"));
+            confirmDelete.stop();
+            auto expected = saved;
+            expected.removeIf([&](const StoredGoal &goal) { return goal.title == removedTitle; });
+            QCOMPARE(expected.size(), saved.size() - 1);
+            compareGoals(check.allGoals(&error), expected);
+            auto *closePanel = window.findChild<QPushButton *>("panelClose");
+            QVERIFY(closePanel);
+            closePanel->click();
 
             const auto today = QDate::currentDate();
             QCOMPARE(GoalTimelineWidget::colorForDeadline(today.addDays(-1), today), QColor("#C53536"));
@@ -129,14 +305,20 @@ private slots:
             QVERIFY(tree->model()->rowCount() > 0);
 
             bool submitted = false;
+            bool blankExplained = false;
             QTimer::singleShot(0, &window, [&] {
                 auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
                 if (dialog) {
                     const auto edits = dialog->findChildren<QLineEdit *>();
                     for (auto *edit : edits) {
                         if (edit->placeholderText() == QStringLiteral("Название цели")) {
-                            edit->setText(title);
                             if (auto *ok = dialog->findChild<QPushButton *>(QStringLiteral("primaryAction"))) {
+                                auto *reason = dialog->findChild<QLabel *>("goalTitleError");
+                                blankExplained = reason && reason->isVisible() && !ok->isEnabled()
+                                    && reason->text().contains(QStringLiteral("не может быть пустым"));
+                                edit->setText("   ");
+                                blankExplained &= reason && reason->isVisible() && !ok->isEnabled();
+                                edit->setText(title);
                                 submitted = ok->isEnabled();
                                 ok->click();
                             }
@@ -148,6 +330,7 @@ private slots:
                 }
             });
             QVERIFY(QMetaObject::invokeMethod(&window, "newGoalEntry", Qt::DirectConnection));
+            QVERIFY(blankExplained);
             QVERIFY(submitted);
             search->setText(title);
             QTRY_COMPARE(tree->model()->rowCount(), 1);
@@ -176,13 +359,27 @@ private slots:
             QVERIFY(remove && !remove->isEnabled());
             QVERIFY(tree->model()->setData(firstStep, Qt::Checked, Qt::CheckStateRole));
             QCOMPARE(tree->model()->index(0, 2).data().toString(), QStringLiteral("50%"));
-            tree->sortByColumn(2, Qt::DescendingOrder);
-            QCOMPARE(tree->model()->index(0, 0, tree->model()->index(0, 0)).data().toString(),
-                     QStringLiteral("Подготовить данные"));
+            auto *status = window.findChild<QComboBox *>("statusFilter");
+            QVERIFY(status);
+            status->setCurrentIndex(3);
+            QCOMPARE(tree->model()->rowCount(), 0);
+            status->setCurrentIndex(1);
+            QCOMPARE(tree->model()->rowCount(), 1);
+            clickHeader(tree->header(), 2);
+            QCOMPARE(tree->model()->index(0, 0).data().toString(), title);
+            QCOMPARE(tree->model()->rowCount(tree->model()->index(0, 0)), 2);
+            status->setCurrentIndex(0);
             search->clear();
             for (const int column : {0, 1, 2}) {
-                for (auto order : {Qt::AscendingOrder, Qt::DescendingOrder}) {
-                    tree->sortByColumn(column, order);
+                for (int click = 0; click < 2; ++click) {
+                    if (click)
+                        QVERIFY(tree->header()->sortIndicatorSection() == column);
+                    const auto previousOrder = tree->header()->sortIndicatorOrder();
+                    clickHeader(tree->header(), column);
+                    QCOMPARE(tree->header()->sortIndicatorSection(), column);
+                    const auto order = tree->header()->sortIndicatorOrder();
+                    if (click)
+                        QVERIFY(order != previousOrder);
                     for (int row = 1; row < tree->model()->rowCount(); ++row) {
                         auto left = tree->model()->index(row - 1, column);
                         auto right = tree->model()->index(row, column);
@@ -195,6 +392,66 @@ private slots:
                         else
                             QVERIFY(left.data().toString() <= right.data().toString());
                     }
+                    for (int row = 0; row < tree->model()->rowCount(); ++row) {
+                        const auto parent = tree->model()->index(row, 0);
+                        if (parent.data().toString() == title) {
+                            QCOMPARE(tree->model()->rowCount(parent), 2);
+                            QCOMPARE(tree->model()->index(0, 0, parent).data().toString(),
+                                     QStringLiteral("Подготовить данные"));
+                            QCOMPARE(tree->model()->index(1, 0, parent).data().toString(),
+                                     QStringLiteral("Показать результат"));
+                        } else {
+                            QCOMPARE(tree->model()->rowCount(parent), 0);
+                        }
+                    }
+                }
+            }
+            search->setText(title);
+            QCOMPARE(tree->model()->rowCount(), 1);
+            const auto priorEdit = check.allGoals(&error);
+            for (const QString &newTitle : {editedTitle, renamed}) {
+                bool foundAction = false;
+                bool editedForm = false;
+                warning.clear();
+                answerWarning.start(5);
+                QTimer::singleShot(0, &window, [&] {
+                    auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+                    if (!menu) {
+                        QTest::keyClick(tree, Qt::Key_Escape);
+                        return;
+                    }
+                    for (auto *action : menu->actions()) {
+                        if (action->text() != QStringLiteral("Редактировать цель"))
+                            continue;
+                        foundAction = true;
+                        QTimer::singleShot(0, &window, [&] {
+                            if (auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget())) {
+                                auto *edit = dialog->findChild<QLineEdit *>();
+                                auto *date = dialog->findChild<QDateEdit *>();
+                                auto *save = dialog->findChild<QPushButton *>("primaryAction");
+                                if (edit && date && save) {
+                                    edit->setText(newTitle);
+                                    date->setDate(editedDeadline);
+                                    editedForm = save->isEnabled();
+                                    save->click();
+                                }
+                                if (!editedForm)
+                                    dialog->reject();
+                            }
+                        });
+                        QTest::mouseClick(menu, Qt::LeftButton, Qt::NoModifier,
+                                          menu->actionGeometry(action).center());
+                        return;
+                    }
+                    menu->close();
+                });
+                const auto point = tree->visualRect(tree->model()->index(0, 0)).center();
+                emit tree->customContextMenuRequested(point);
+                answerWarning.stop();
+                QVERIFY(foundAction && editedForm);
+                if (newTitle == editedTitle) {
+                    QVERIFY(warning.contains(QStringLiteral("уже существует")));
+                    compareGoals(check.allGoals(&error), priorEdit);
                 }
             }
             QTest::qWait(400);
@@ -205,15 +462,14 @@ private slots:
             QTRY_VERIFY(!window.isVisible());
         }
         {
-            MainWindow reopened;
-            auto *tree = reopened.findChild<QTreeView *>(QStringLiteral("listViewGoals"));
-            auto *search = reopened.findChild<QLineEdit *>(QStringLiteral("goalSearch"));
-            QVERIFY(tree);
-            QVERIFY(search);
-            search->setText(title);
-            QTRY_COMPARE(tree->model()->rowCount(), 1);
-            QCOMPARE(tree->model()->index(0, 0).data().toString(), title);
-            QCOMPARE(tree->model()->index(0, 2).data().toString(), QStringLiteral("50%"));
+            QProcess reopened;
+            reopened.setProcessChannelMode(QProcess::MergedChannels);
+            reopened.start(QCoreApplication::applicationFilePath(),
+                           {QStringLiteral("--verify-reopened"), app, settings.path(),
+                            renamed, editedTitle, editedDeadline.toString(Qt::ISODate)});
+            QVERIFY2(reopened.waitForFinished(10000), qPrintable(reopened.errorString()));
+            QCOMPARE(reopened.exitStatus(), QProcess::NormalExit);
+            QVERIFY2(reopened.exitCode() == 0, reopened.readAll().constData());
         }
         {
             MainWindow window;
@@ -221,9 +477,9 @@ private slots:
             const auto path = appData.filePath("large-import.txt");
             QFile fixture(path);
             QVERIFY(fixture.open(QIODevice::WriteOnly));
-            constexpr int count = 12000;
+            constexpr int GOAL_COUNT = 12000;
             const auto date = QDate::currentDate().addDays(30).toString(Qt::ISODate).toUtf8();
-            for (int i = 0; i < count; ++i)
+            for (int i = 0; i < GOAL_COUNT; ++i)
                 QVERIFY(fixture.write("Imported " + QByteArray::number(i) + ";" + date + "\n") > 0);
             fixture.close();
 
@@ -249,20 +505,27 @@ private slots:
                 }
             });
             QVERIFY(QMetaObject::invokeMethod(&window, "importGoals", Qt::DirectConnection));
-            QTRY_COMPARE_WITH_TIMEOUT(table->model()->rowCount(), initialRows + count, 15000);
+            QTRY_COMPARE_WITH_TIMEOUT(table->model()->rowCount(), initialRows + GOAL_COUNT, 15000);
             QVERIFY(sawWritePhase);
             GoalDatabase check(QStringLiteral("verify-exchange"));
             QString error;
             QVERIFY2(check.open(&error), qPrintable(error));
             const auto before = check.allGoals(&error);
             QVERIFY(error.isEmpty());
+            QVERIFY(before.size() >= GOAL_COUNT);
             QTimer answer;
-            connect(&answer, &QTimer::timeout, &window, [] {
+            bool declineReplacement = false;
+            bool sawConfirmation = false;
+            QString exchangeError;
+            connect(&answer, &QTimer::timeout, &window, [&] {
                 if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
-                    if (auto *yes = box->button(QMessageBox::Yes))
-                        yes->click();
-                    else
+                    if (auto *button = box->button(declineReplacement ? QMessageBox::No : QMessageBox::Yes)) {
+                        sawConfirmation = true;
+                        button->click();
+                    } else {
+                        exchangeError = box->text();
                         box->accept();
+                    }
                 }
             });
             answer.start(5);
@@ -273,7 +536,18 @@ private slots:
                         QVERIFY(QFileInfo(file).size() > 0);
                         QVERIFY2(check.removeGoal(before.first().title, &error), qPrintable(error));
                         QCOMPARE(check.goalCount(), before.size() - 1);
+                        const auto changed = check.allGoals(&error);
+                        declineReplacement = true;
+                        sawConfirmation = false;
+                        QVERIFY(QMetaObject::invokeMethod(&window, "exchangeProject", Qt::DirectConnection,
+                                    Q_ARG(QString, file), Q_ARG(bool, json), Q_ARG(bool, true)));
+                        QTRY_VERIFY_WITH_TIMEOUT(window.isEnabled() && !QApplication::activeModalWidget(), 15000);
+                        QVERIFY(sawConfirmation);
+                        compareGoals(check.allGoals(&error), changed);
+                        declineReplacement = false;
                     }
+                    sawConfirmation = false;
+                    exchangeError.clear();
                     int ticks = 0;
                     QTimer pulse;
                     connect(&pulse, &QTimer::timeout, &window, [&] {
@@ -284,27 +558,30 @@ private slots:
                     QVERIFY(QMetaObject::invokeMethod(&window, "exchangeProject", Qt::DirectConnection,
                                 Q_ARG(QString, file), Q_ARG(bool, json), Q_ARG(bool, importing)));
                     QVERIFY(!window.isEnabled());
+                    QVERIFY(!window.close());
                     QTRY_VERIFY_WITH_TIMEOUT(window.isEnabled() && !QApplication::activeModalWidget(), 15000);
                     QVERIFY(ticks > 0);
+                    QCOMPARE(sawConfirmation, importing);
+                    QVERIFY2(exchangeError.isEmpty(), qPrintable(exchangeError));
                 }
-                const auto after = check.allGoals(&error);
+                compareGoals(check.allGoals(&error), before);
                 QVERIFY(error.isEmpty());
-                QCOMPARE(after.size(), before.size());
-                for (int i = 0; i < before.size(); ++i) {
-                    QCOMPARE(after[i].title, before[i].title);
-                    QCOMPARE(after[i].deadline, before[i].deadline);
-                    QCOMPARE(after[i].steps, before[i].steps);
-                }
+                qInfo() << (json ? "JSON" : "XML") << "round trip and refusal verified for" << before.size() << "goals";
                 QFile corrupt(file);
                 QVERIFY(corrupt.open(QIODevice::WriteOnly | QIODevice::Truncate));
                 corrupt.write("broken");
                 corrupt.close();
+                exchangeError.clear();
                 QVERIFY(QMetaObject::invokeMethod(&window, "exchangeProject", Qt::DirectConnection,
                             Q_ARG(QString, file), Q_ARG(bool, json), Q_ARG(bool, true)));
                 QTRY_VERIFY(window.isEnabled() && !QApplication::activeModalWidget());
-                QCOMPARE(check.goalCount(), before.size());
+                QVERIFY(!exchangeError.isEmpty());
+                compareGoals(check.allGoals(&error), before);
+                QVERIFY(error.isEmpty());
             }
             QVERIFY(window.isEnabled());
+            window.close();
+            QTRY_VERIFY(!window.isVisible());
         }
         {
             GoalDatabase db(QStringLiteral("smoke-clear"));
@@ -333,7 +610,7 @@ private slots:
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, appData.path());
         QDir data(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
-        struct Cleanup { QDir directory; ~Cleanup() { directory.removeRecursively(); } } cleanup{data};
+        const ProfileCleanup cleanup{data};
 
         const auto start = [](UdpSync *sync, QString *error) {
             QUdpSocket reservation;
@@ -354,7 +631,7 @@ private slots:
             auto *sync = window.findChild<UdpSync *>();
             QVERIFY(sync);
             // Restricted runners can reject broadcasts while still allowing local UDP sockets.
-            disconnect(sync, SIGNAL(errorOccurred(QString)), &window, nullptr);
+            QVERIFY(disconnect(sync, &UdpSync::errorOccurred, &window, nullptr));
             QString error;
             QVERIFY2(start(sync, &error), qPrintable(error));
             QVERIFY(!window.close());
@@ -401,5 +678,13 @@ private slots:
     }
 };
 
-QTEST_MAIN(UiSmoke)
+int main(int argc, char **argv)
+{
+    QApplication app(argc, argv);
+    const auto arguments = app.arguments();
+    if (arguments.size() == 7 && arguments.at(1) == QStringLiteral("--verify-reopened"))
+        return checkReopenedProfile(arguments) ? 0 : 1;
+    UiSmoke test;
+    return QTest::qExec(&test, argc, argv);
+}
 #include "ui_smoke.moc"

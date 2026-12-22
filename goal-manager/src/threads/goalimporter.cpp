@@ -9,6 +9,10 @@
 
 #include <utility>
 
+namespace {
+constexpr int CANCEL_CHECK_INTERVAL_LINES = 512;
+}
+
 GoalImporter::GoalImporter(QObject *parent)
     : QObject(parent)
 {
@@ -35,6 +39,7 @@ void GoalImporter::cancel()
     qDebug() << "[IMPORT] запрошена отмена из потока" << QThread::currentThread();
 }
 
+// Накапливает результат локально и передаёт его для записи только после полного чтения.
 void GoalImporter::parse(const QString &path)
 {
     qDebug() << "[IMPORT] разбор начат в потоке" << QThread::currentThread() << path;
@@ -83,7 +88,7 @@ void GoalImporter::parse(const QString &path)
         readBytes += line.toUtf8().size() + 1;   // приблизительно, для прогресса
         ++lineNumber;
         // Проверяем отмену и на комментариях или некорректных строках.
-        if (lineNumber == 1 || lineNumber % 512 == 0) {
+        if (lineNumber == 1 || lineNumber % CANCEL_CHECK_INTERVAL_LINES == 0) {
             {
                 QMutexLocker locker(&m_mutex);
                 stop = m_cancelRequested;

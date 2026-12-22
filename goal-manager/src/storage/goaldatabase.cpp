@@ -120,22 +120,64 @@ int GoalDatabase::goalCount() const
     return -1;
 }
 
-bool GoalDatabase::insertGoal(const StoredGoal &goal, QString *error)
+namespace {
+
+// Один подготовленный запрос обслуживает весь пакет. Транзакцией управляет вызывающий метод.
+bool insertGoals(const QSqlDatabase &database, const QList<StoredGoal> &goals, QString *error)
 {
-    Q_ASSERT(connection().isValid());
-    QSqlQuery query(connection());
+    QSqlQuery query(database);
     if (!query.prepare(QStringLiteral(
             "INSERT INTO goals (title, deadline, steps) VALUES (?, ?, ?)"))) {
         if (error)
-            *error = query.lastError().text();
+            *error = GoalDatabase::writeErrorMessage(query.lastError());
         return false;
     }
-    query.bindValue(0, goal.title);
-    query.bindValue(1, goal.deadline.toString(Qt::ISODate));
-    query.bindValue(2, QString::fromUtf8(QJsonDocument(goal.steps).toJson(QJsonDocument::Compact)));
-    if (!query.exec()) {
+    for (const StoredGoal &goal : goals) {
+        query.bindValue(0, goal.title);
+        query.bindValue(1, goal.deadline.toString(Qt::ISODate));
+        query.bindValue(2, QString::fromUtf8(QJsonDocument(goal.steps).toJson(QJsonDocument::Compact)));
+        if (!query.exec()) {
+            if (error)
+                *error = GoalDatabase::writeErrorMessage(query.lastError());
+            return false;
+        }
+    }
+    return true;
+}
+
+}
+
+QString GoalDatabase::writeErrorMessage(const QSqlError &error)
+{
+    if (error.databaseText().contains(QStringLiteral("UNIQUE constraint failed: goals.title")))
+        return QStringLiteral("Цель с таким названием уже существует.");
+    return error.text();
+}
+
+bool GoalDatabase::insertGoal(const StoredGoal &goal, QString *error)
+{
+    const QSqlDatabase db = connection();
+    Q_ASSERT(db.isValid());
+    return insertGoals(db, {goal}, error);
+}
+
+bool GoalDatabase::updateGoal(const QString &oldTitle, const QString &title, const QDate &deadline,
+                              QString *error)
+{
+    // Одна команда обновляет оба поля. При конфликте уникальности строка и её шаги сохраняются.
+    QSqlQuery query(connection());
+    if (!query.prepare(QStringLiteral("UPDATE goals SET title = ?, deadline = ? WHERE title = ?"))) {
         if (error)
-            *error = query.lastError().text();
+            *error = writeErrorMessage(query.lastError());
+        return false;
+    }
+    query.addBindValue(title);
+    query.addBindValue(deadline.toString(Qt::ISODate));
+    query.addBindValue(oldTitle);
+    if (!query.exec() || query.numRowsAffected() != 1) {
+        if (error)
+            *error = query.lastError().isValid() ? writeErrorMessage(query.lastError())
+                                                : QStringLiteral("Цель больше не существует.");
         return false;
     }
     return true;
@@ -222,32 +264,9 @@ bool GoalDatabase::replaceAll(const QList<StoredGoal> &goals, QString *error)
         return false;
     }
 
-    QSqlQuery query(db);
-    if (!query.exec(QStringLiteral("DELETE FROM goals"))) {
-        const QString message = query.lastError().text();
+    if (!clearGoals(error) || !insertGoals(db, goals, error)) {
         db.rollback();
-        if (error)
-            *error = message;
         return false;
-    }
-    if (!query.prepare(QStringLiteral("INSERT INTO goals (title, deadline, steps) VALUES (?, ?, ?)"))) {
-        const QString message = query.lastError().text();
-        db.rollback();
-        if (error)
-            *error = message;
-        return false;
-    }
-    for (const StoredGoal &goal : goals) {
-        query.bindValue(0, goal.title);
-        query.bindValue(1, goal.deadline.toString(Qt::ISODate));
-        query.bindValue(2, QString::fromUtf8(QJsonDocument(goal.steps).toJson(QJsonDocument::Compact)));
-        if (!query.exec()) {
-            const QString message = query.lastError().text();
-            db.rollback();
-            if (error)
-                *error = QStringLiteral("Откат замены: %1").arg(message);
-            return false;
-        }
     }
     if (!db.commit()) {
         const QString message = db.lastError().text();
@@ -275,29 +294,10 @@ bool GoalDatabase::bulkInsert(const QList<StoredGoal> &goals, QString *error)
         return false;
     }
 
-    QSqlQuery query(db);
-    if (!query.prepare(QStringLiteral(
-            "INSERT INTO goals (title, deadline, steps) VALUES (?, ?, ?)"))) {
-        const QString message = query.lastError().text();
+    if (!insertGoals(db, goals, error)) {
         db.rollback();
-        if (error)
-            *error = message;
         return false;
     }
-
-    for (const StoredGoal &goal : goals) {
-        query.bindValue(0, goal.title);
-        query.bindValue(1, goal.deadline.toString(Qt::ISODate));
-        query.bindValue(2, QString::fromUtf8(QJsonDocument(goal.steps).toJson(QJsonDocument::Compact)));
-        if (!query.exec()) {
-            const QString message = query.lastError().text();
-            db.rollback();                    // откатываем весь пакет
-            if (error)
-                *error = QStringLiteral("Откат пакета: %1").arg(message);
-            return false;
-        }
-    }
-
     if (!db.commit()) {
         const QString message = db.lastError().text();
         db.rollback();
